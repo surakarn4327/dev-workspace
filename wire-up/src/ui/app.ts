@@ -1,5 +1,5 @@
 import { World } from '../board/world.ts'
-import type { WorldData } from '../board/world.ts'
+import type { PartInstance, WorldData } from '../board/world.ts'
 import { SceneBuilder } from '../lessons/lessons.ts'
 import { icon } from './icons.ts'
 import { buildBench } from './bench.ts'
@@ -11,6 +11,7 @@ import { exportFile, loadLab, parseImport, saveLab } from '../save/storage.ts'
 import { History } from '../save/history.ts'
 import { defOf, isRuntimeState } from '../parts/index.ts'
 import { updateChipSheet } from './icSheet.ts'
+import { CodePanel } from './codePanel.ts'
 import { Inspector } from './inspector.ts'
 import { LessonPanel } from './lessonPanel.ts'
 import { buildToolbox } from './toolbox.ts'
@@ -30,6 +31,7 @@ export class App {
   private history = new History()
   private inspector: Inspector
   private lessons: LessonPanel
+  private code: CodePanel
   private lastRev = 0
   private saveTimer: number | undefined
   private inLesson = false
@@ -49,6 +51,9 @@ export class App {
     else window.setTimeout(() => this.ws.fitView(), 80)
 
     this.inspector = new Inspector(this.ws, $('panel-inspect'))
+    this.code = new CodePanel($('code-panel'), this.ws)
+    this.ws.onToggleCode = () => this.code.toggle()
+    this.code.onToggle = () => this.menubar?.refresh()
     this.lessons = new LessonPanel(this.ws, $('panel-lessons'), {
       enter: (setup) => this.enterLesson(setup),
       exit: () => this.exitLesson(),
@@ -59,11 +64,14 @@ export class App {
     this.ws.onSelect = () => {
       this.followSelection()
       this.inspector.rebuild()
-      updateChipSheet($<HTMLCanvasElement>('ic-sheet'), this.ws.selectedPart ? this.world.getPart(this.ws.selectedPart) : undefined)
+      const picked = this.ws.selectedPart ? this.world.getPart(this.ws.selectedPart) : undefined
+      updateChipSheet($<HTMLCanvasElement>('ic-sheet'), picked)
+      this.code.select(picked)
       this.menubar?.refresh()
     }
     this.ws.onEdit = () => this.afterEdit()
     this.ws.onRuntime = () => this.scheduleSave()
+    this.ws.sim.boards.onPersist = () => this.scheduleSave()
     this.ws.onHover = (h) => {
       $('status-text').textContent = h.text || 'Drag parts from the left onto the board. Drag from any hole or pin to pull a wire.'
     }
@@ -199,6 +207,14 @@ export class App {
         tip: 'Show or hide the current-flow dots on wires',
         run: () => this.setFlowDots(ws.renderer.hide.dots),
         active: () => !ws.renderer.hide.dots,
+      }),
+      '|',
+      act({
+        icon: nodeIcon('code'),
+        label: () => 'Code',
+        tip: 'Show or hide the code window of the Arduino boards (click a board to edit its sketch). Key: C',
+        run: () => this.code.toggle(),
+        active: () => this.code.isOpen,
       }),
       '|',
       act({
@@ -380,14 +396,17 @@ export class App {
   private restore(json: string | null): void {
     if (!json) return
     // switches keep the position they have now: undo and redo only walk through edits, not through flipped switches
-    const switches = new Map(this.world.parts.filter((p) => isRuntimeState(p, 'on')).map((p) => [p.id, p.params.on === true]))
+    const live = new Map<string, string | number | boolean>()
+    const keysOf = (p: PartInstance): string[] => (defOf(p.type).category === 'switch' ? ['on'] : defOf(p.type).runtimeKeys ?? [])
+    for (const p of this.world.parts) for (const k of keysOf(p)) if (isRuntimeState(p, k) && p.params[k] !== undefined) live.set(`${p.id}:${k}`, p.params[k])
     const step = JSON.parse(json) as { world: WorldData; holds?: { parts: string[]; wires: string[] }[] }
     this.world.load(step.world)
     this.ws.importHolds(step.holds ?? [])
-    for (const p of this.world.parts) if (switches.has(p.id) && isRuntimeState(p, 'on')) p.params.on = switches.get(p.id) === true
+    for (const p of this.world.parts) for (const k of keysOf(p)) if (live.has(`${p.id}:${k}`) && isRuntimeState(p, k)) p.params[k] = live.get(`${p.id}:${k}`)!
     this.ws.select(null)
     this.lastRev = this.world.revision
     this.inspector.rebuild()
+    this.code.refresh()
     this.syncButtons()
     this.scheduleSave()
   }
@@ -491,6 +510,7 @@ export class App {
       this.toast(`${l.partName} burnt out`, first.length > 150 ? `${first.slice(0, 147).replace(/\s+\S*$/, '')}...` : first, false)
     }
     this.lessons.update(dt)
+    this.code.frame()
     this.uiAcc += dt
     if (this.uiAcc > 0.12) {
       this.uiAcc = 0

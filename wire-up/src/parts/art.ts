@@ -185,7 +185,8 @@ export function ledSprite(body: string, lit: boolean): Sprite {
     g.rect(4, 11, 1, 6, 'h')
     // mix() returns rgb(), which it cannot mix again, so the unlit base is turned back into hex first
     const hex = (rgb: string) => rgb.startsWith('#') ? rgb : '#' + (rgb.match(/\d+/g) ?? []).map((n) => Number(n).toString(16).padStart(2, '0')).join('')
-    const base = lit ? body : hex(mix(body, '#8a8a96', 0.28))
+    // an unlit LED is the same colour, dark and dull: lit against unlit then reads by brightness, even for white
+    const base = lit ? body : hex(mix(body, '#15151c', 0.6))
     const pal: Record<string, string> = {
       h: mix(base, '#ffffff', 0.7),
       L: mix(base, '#ffffff', 0.35),
@@ -1126,32 +1127,37 @@ export function dip8Sprite(): Sprite {
   return dipBody('dip8', 4)
 }
 
+/** The package as a grid of palette letters (`DIP_COLORS`), so a bigger sprite can carry a chip: 10 art pixels per pin, 30 high. */
+function dipGrid(perRow: number): PixelGrid {
+  const W = 10 * perRow
+  const H = 30
+  const g = new PixelGrid(W, H)
+  g.rrect(0, 4, W, 22, 1, 'F')
+  g.disc(0, 15, 3, '.') // notch
+  const face = (y: number) => (y < 11 ? 'a' : y < 19 ? 'b' : 'c')
+  const cells: Array<[number, number]> = []
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (g.get(x, y) !== '.') cells.push([x, y])
+  for (const [x, y] of cells) {
+    const litEdge = g.get(x - 1, y) === '.' || g.get(x, y - 1) === '.'
+    const darkEdge = g.get(x + 1, y) === '.' || g.get(x, y + 1) === '.'
+    const inner = g.get(x - 2, y) === '.' || g.get(x, y - 2) === '.'
+    g.set(x, y, litEdge && !darkEdge ? 'L' : darkEdge && !litEdge ? 'D' : inner ? 'M' : face(y))
+  }
+  g.disc(6, 21, 1, 'p') // pin-1 dimple
+  for (let i = 0; i < perRow; i++) {
+    const x = 4 + 10 * i
+    for (const y of [0, 26]) {
+      g.rect(x, y, 2, 4, 'S')
+      g.rect(x + 1, y, 1, 4, 'T')
+    }
+  }
+  return g
+}
+
 function dipBody(key: string, perRow: number): Sprite {
   return sprite(key, () => {
-    const W = 10 * perRow
-    const H = 30
-    const g = new PixelGrid(W, H)
-    g.rrect(0, 4, W, 22, 1, 'F')
-    g.disc(0, 15, 3, '.') // notch
-    const face = (y: number) => (y < 11 ? 'a' : y < 19 ? 'b' : 'c')
-    const cells: Array<[number, number]> = []
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (g.get(x, y) !== '.') cells.push([x, y])
-    for (const [x, y] of cells) {
-      const litEdge = g.get(x - 1, y) === '.' || g.get(x, y - 1) === '.'
-      const darkEdge = g.get(x + 1, y) === '.' || g.get(x, y + 1) === '.'
-      const inner = g.get(x - 2, y) === '.' || g.get(x, y - 2) === '.'
-      g.set(x, y, litEdge && !darkEdge ? 'L' : darkEdge && !litEdge ? 'D' : inner ? 'M' : face(y))
-    }
-    g.disc(6, 21, 1, 'p') // pin-1 dimple
-    for (let i = 0; i < perRow; i++) {
-      const x = 4 + 10 * i
-      for (const y of [0, 26]) {
-        g.rect(x, y, 2, 4, 'S')
-        g.rect(x + 1, y, 1, 4, 'T')
-      }
-    }
     const { edge, ...tones } = DIP_COLORS
-    return g.build(tones, edge)
+    return dipGrid(perRow).build(tones, edge)
   })
 }
 
@@ -1177,6 +1183,13 @@ export function relayHeaderStart(_channels: number): number {
 function shadedBlock(w: number, h: number, r: number, face: (y: number) => string, lit: string, dark: string, depth: number): PixelGrid {
   const mask = new PixelGrid(w, h)
   mask.rrect(0, 0, w, h, r, 'a')
+  return shadedMask(mask, face, lit, dark, depth)
+}
+
+/** `shadedBlock` for any shape: the filled cells of `mask` are shaded the same way (lit up and left, dark down and right). */
+function shadedMask(mask: PixelGrid, face: (y: number) => string, lit: string, dark: string, depth: number): PixelGrid {
+  const w = mask.w
+  const h = mask.h
   const out = new PixelGrid(w, h)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -1370,6 +1383,463 @@ export function relayJumperCapSprite(vertical: boolean): Sprite {
   })
 }
 
+// ---------------------------------------------------------------- Arduino Uno R3
+
+/**
+ * The Uno R3 seen from above with the USB socket on the left. References: Pololu's top-down product photo "0J6022" (the user's
+ * file, 1200 px: where every part sits and what it looks like, measured at 374 px per inch and checked quadrant by quadrant at
+ * twice the size), Wikimedia Commons "Arduino Uno R3 development board (1).jpg" and "Arduino Uno - R3.jpg", and the official
+ * 2.7" x 2.1" drawing for the holes. One grid step is 0.1" = 10 art pixels, so the board is 270 x 210; the sprites carry 40
+ * more columns on the left because the USB socket and the DC jack stand out past the edge. Cell (UNO_PAD, 0) is the board's
+ * top-left corner = part origin, so the sprites are drawn at world (-2 * UNO_PAD, 0).
+ */
+export const UNO_W = 270
+export const UNO_H = 210
+export const UNO_PAD = 40
+
+/** The four female header strips: grid x of the first pin, number of pins, grid y of the row. Left to right along each edge. */
+export const UNO_HEADERS = [
+  { x: 7, n: 10, y: 1 }, // SCL SDA AREF GND 13 12 11 10 9 8
+  { x: 18, n: 8, y: 1 }, // 7 6 5 4 3 2 1 0
+  { x: 11, n: 8, y: 20 }, // NC IOREF RESET 3V3 5V GND GND VIN
+  { x: 20, n: 6, y: 20 }, // A0 .. A5
+]
+
+/** The USB-B socket in board art pixels (x past 0 = beyond the edge) and the plug's sprite size. */
+export const UNO_USB = { x: -32, y: 33, w: 67, h: 50 }
+export const UNO_PLUG = { w: 210, h: 60 }
+
+/** Where the status lamps' lenses sit (board art pixels, 4 x 4): L on pin 13, TX, RX and ON. */
+export const UNO_LAMPS = { l: { x: 108, y: 42 }, tx: { x: 108, y: 64 }, rx: { x: 108, y: 73 }, on: { x: 229, y: 64 } }
+/** The reset button's cap (12 x 12) top-left corner, board art pixels. */
+export const UNO_RESET = { x: 17, y: 8 }
+
+type SmdKind = 'r' | 'c' | 'd' | 'a'
+/**
+ * SMD parts as [x, y, w, h, kind] in board art pixels, where the photo has them: `r` black resistor with silver ends, `c` tan
+ * capacitor with silver ends, `d` black diode with silver pads, `a` black resistor array with legs along both long sides.
+ */
+const UNO_SMD: [number, number, number, number, SmdKind][] = [
+  [47, 18, 6, 19, 'd'], [43, 42, 11, 5, 'c'], [42, 53, 13, 5, 'r'], [45, 58, 8, 13, 'a'], [42, 81, 13, 5, 'r'], [41, 90, 10, 5, 'c'],
+  [56, 90, 11, 5, 'c'], [67, 90, 11, 5, 'r'], [81, 90, 11, 5, 'c'], [105, 33, 10, 5, 'c'], [103, 84, 12, 5, 'c'], [103, 90, 12, 5, 'c'],
+  [106, 49, 7, 12, 'a'], [227, 71, 8, 12, 'a'], [232, 91, 7, 18, 'd'], [156, 109, 13, 7, 'c'], [158, 119, 10, 5, 'r'], [166, 168, 10, 5, 'c'],
+  [67, 146, 6, 9, 'c'], [98, 146, 5, 10, 'c'], [120, 120, 6, 3, 'r'], [136, 117, 6, 3, 'r'], [188, 118, 6, 3, 'r'], [196, 104, 3, 6, 'c'],
+  [214, 112, 6, 3, 'r'], [140, 178, 6, 3, 'r'], [186, 180, 3, 6, 'r'], [208, 168, 6, 3, 'c'], [228, 152, 3, 6, 'r'], [238, 120, 6, 3, 'r'],
+  [34, 70, 6, 3, 'r'], [30, 118, 3, 6, 'r'], [176, 190, 6, 3, 'r'], [60, 135, 5, 4, 'r'],
+]
+
+/** Where lettering sits (board art pixels, [x0, y0, x1, y1]): nothing else is drawn under it, so every letter stays clean. */
+const UNO_TEXT_ZONES: number[][] = [
+  [65, 11, 258, 40], [105, 168, 258, 198], [138, 172, 255, 185], [111, 28, 254, 40], [126, 43, 227, 80], [168, 114, 268, 127],
+  [92, 38, 103, 80], [238, 60, 252, 70], [245, 78, 270, 86], [0, 0, 5, 40], [60, 52, 70, 60], [115, 98, 125, 110], [54, 100, 100, 116],
+]
+
+function inTextZone(x: number, y: number, w = 1, h = 1): boolean {
+  return UNO_TEXT_ZONES.some(([x0, y0, x1, y1]) => x < x1 && x + w > x0 && y < y1 && y + h > y0)
+}
+
+/** Copper traces as [x0, y0, x1, y1] (horizontal or vertical, 2 pixels thick): darker than the solder mask, as in the photo. */
+const UNO_TRACES: number[][] = [
+  [85, 70, 100, 70], [100, 44, 100, 70], [100, 44, 106, 44], [85, 76, 98, 76], [98, 66, 98, 76], [98, 66, 106, 66], [85, 80, 96, 80],
+  [96, 75, 96, 80], [96, 75, 106, 75], [52, 106, 44, 106], [44, 106, 44, 124], [95, 106, 100, 106], [100, 106, 100, 122],
+  [140, 110, 140, 124], [140, 110, 200, 110], [200, 100, 200, 110], [200, 100, 232, 100], [232, 92, 232, 100], [160, 114, 160, 124],
+  [160, 114, 212, 114], [212, 114, 212, 130], [150, 160, 150, 172], [150, 172, 196, 172], [170, 166, 170, 160], [170, 166, 200, 166],
+  [200, 150, 200, 166], [120, 18, 120, 36], [140, 20, 140, 36], [60, 40, 60, 100], [60, 100, 74, 100], [30, 30, 30, 90],
+  [226, 60, 226, 76], [226, 76, 240, 76], [240, 40, 240, 76], [190, 60, 190, 100], [180, 60, 190, 60], [112, 126, 112, 150],
+  [112, 150, 60, 150], [250, 120, 250, 160], [196, 190, 250, 190], [120, 190, 120, 160],
+]
+
+const UNO_PALETTE: Record<string, string> = {
+  // solder mask (blue with a teal sheen), traces and vias, silkscreen
+  k: '#1b68ad', l: '#4a96d2', q: '#2c90b0', e: '#14518f', f: '#7fb6e6', w: '#f3f6fb', z: '#a9d3ee', x: '#0e3d70',
+  // steel (warm, like the photo), black plastic, gold, tan and cream parts
+  m: '#e9e2d2', h: '#cdc5b3', d: '#8f8878', n: '#a8a190', o: '#0c0c10', y: '#3a3a44', j: '#1b1b20', J: '#34343c',
+  g: '#d9b44a', G: '#f4d878', Y: '#f0cf48', Z: '#bd9a1f', V: '#fbe58a', A: '#efe3c0', B: '#e0b860', C: '#c98a30',
+  u: '#202024', U: '#c8a96c', W: '#a08650', s: '#e4dece', r: '#9c3d2b', E: '#7d838f', N: '#c9ced6', X: '#f4f7fb', F: '#35343a', H: '#2d2c31', I: '#262529', P: '#4a494f', K: '#6b5a48', S: '#f2f2ee', T: '#a9a9a4',
+}
+
+/** A filled ellipse centred (cx, cy) with radii (rx, ry). */
+function ellipse(g: PixelGrid, cx: number, cy: number, rx: number, ry: number, ch: string): void {
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
+    for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+      const dx = (x + 0.5 - cx) / rx
+      const dy = (y + 0.5 - cy) / ry
+      if (dx * dx + dy * dy <= 1) g.set(x, y, ch)
+    }
+  }
+}
+
+/** A steel square post on black plastic, made like the relay header's posts: dark shade, mid steel, lit corner. */
+function goldPost(g: PixelGrid, x: number, y: number): void {
+  g.rect(x, y, 4, 4, 'E')
+  g.rect(x, y, 3, 3, 'N')
+  g.set(x, y, 'X')
+}
+
+/** A male 2 x 3 (or 3 x 2) header: one black rounded block per row of two (or column of two), steel posts, a white silkscreen outline round the lot and a dot at pin 1. */
+function maleHeader(g: PixelGrid, x: number, y: number, cols: number, rows: number): void {
+  const w = cols * 10
+  const h = rows * 10
+  g.rrect(x - 2, y - 2, w + 4, h + 4, 4, 'w')
+  g.rrect(x - 1, y - 1, w + 2, h + 2, 3, 'k')
+  if (cols === 3) {
+    for (let c = 0; c < 3; c++) put(g, shadedBlock(10, h, 3, () => 'o', 'y', 'o', 1), x + 10 * c, y)
+  } else {
+    for (let r = 0; r < 3; r++) put(g, shadedBlock(w, 10, 3, () => 'o', 'y', 'o', 1), x, y + 10 * r)
+  }
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) goldPost(g, x + 10 * c + 3, y + 10 * r + 3)
+  g.set(x + w + 3, y - 3, 'w')
+}
+
+/** One SMD part. */
+function smd(g: PixelGrid, x: number, y: number, w: number, h: number, kind: SmdKind): void {
+  const flat = w >= h
+  const body = kind === 'c' ? 'U' : 'u'
+  g.rect(x, y, w, h, body)
+  if (kind === 'a') {
+    // a resistor array: silver legs along the two long sides
+    for (let k = 1; k + 1 < (flat ? w : h); k += 3) {
+      if (flat) {
+        g.rect(x + k, y - 1, 1, 1, 's')
+        g.rect(x + k, y + h, 1, 1, 's')
+      } else {
+        g.rect(x - 1, y + k, 1, 1, 's')
+        g.rect(x + w, y + k, 1, 1, 's')
+      }
+    }
+    return
+  }
+  const end = kind === 'd' ? 2 : 1
+  if (flat) {
+    g.rect(x - 1, y, end + 1, h, 's')
+    g.rect(x + w - end, y, end + 1, h, 's')
+  } else {
+    g.rect(x, y - 1, w, end + 1, 's')
+    g.rect(x, y + h - end, w, end + 1, 's')
+  }
+  if (kind === 'c' && w > 4 && h > 3) g.rect(x + (flat ? 2 : 1), y + (flat ? 1 : 2), (flat ? w : h) > 8 ? 2 : 1, 1, 'W')
+}
+
+/** The board with everything on it that does not move: PCB, holes, chips, socket, jack, caps, parts. Text and the lamps are drawn by the part. */
+export function unoBoardSprite(): Sprite {
+  return sprite('uno-board', () => {
+    const X = UNO_PAD
+    const g = new PixelGrid(X + UNO_W, UNO_H)
+    // the outline: a rounded rectangle whose top-right corner is cut back 12 pixels, with a slanted step between (the real shape)
+    const mask = new PixelGrid(UNO_W, UNO_H)
+    mask.rrect(0, 0, UNO_W, UNO_H, 5, 'a')
+    for (let y = 0; y < 61; y++) for (let x = 0; x < UNO_W; x++) if (x > 258 + (y > 42 ? (12 * (y - 42)) / 19 : 0)) mask.set(x, y, '.')
+    mask.set(257, 0, '.')
+    mask.set(258, 0, '.')
+    mask.set(258, 1, '.')
+    put(g, shadedMask(mask, () => 'k', 'l', 'q', 2), X, 0)
+    // the four mounting holes: a light ring of copper round a clear hole
+    for (const [hx, hy] of [[59, 9], [262, 70], [262, 181], [53, 201]]) {
+      g.disc(X + hx, hy, 7, 'f')
+      g.disc(X + hx, hy, 5.2, '.')
+    }
+    // traces, then the small dark vias along them
+    for (const [x0, y0, x1, y1] of UNO_TRACES) {
+      for (let y = Math.min(y0, y1); y <= Math.max(y0, y1) + (x0 === x1 ? 0 : 1); y++) {
+        for (let x = Math.min(x0, x1); x <= Math.max(x0, x1) + (x0 === x1 ? 1 : 0); x++) if (!inTextZone(x, y)) g.paint(X + x, y, 1, 1, 'e', 'k')
+      }
+    }
+    for (let i = 0; i < 70; i++) {
+      const vx = 10 + ((i * 97 + 13) % 250)
+      const vy = 6 + ((i * 53 + 29) % 198)
+      if (inTextZone(vx, vy, 2, 2)) continue
+      g.paint(X + vx, vy, 2, 2, 'x', 'ke')
+      g.paint(X + vx, vy, 1, 1, 'f', 'x')
+    }
+    // the white silkscreen lines: above the digital labels, above POWER and above ANALOG IN
+    g.rect(X + 111, 39, 143, 1, 'w')
+    g.rect(X + 138, 174, 46, 1, 'w')
+    g.rect(X + 197, 174, 57, 1, 'w')
+    // SMD parts
+    for (const [sx, sy, sw, sh, kind] of UNO_SMD) if (!inTextZone(sx - 1, sy - 1, sw + 2, sh + 2)) smd(g, X + sx, sy, sw, sh, kind)
+    // the USB-B socket: a brushed steel box standing out past the left edge, round solder tabs above and below it, a dark rim at the board end
+    g.disc(X + 13, 31, 5.5, 'n')
+    g.disc(X + 13, 88, 5.5, 'n')
+    put(g, shadedBlock(UNO_USB.w, UNO_USB.h, 2, (y) => (y < 5 ? 'm' : y < 36 ? 'h' : 'n'), 'm', 'd', 2), X + UNO_USB.x, UNO_USB.y)
+    g.rect(X + UNO_USB.x + 61, UNO_USB.y + 2, 6, UNO_USB.h - 4, 'd')
+    g.rect(X + UNO_USB.x + 63, UNO_USB.y + 20, 2, 10, 'o')
+    g.rect(X + UNO_USB.x, UNO_USB.y + 4, 2, UNO_USB.h - 8, 'o')
+    // the DC jack: a flat black cap, the barrel body with a lit top edge, a silver C-shaped contact at the right end
+    put(g, shadedBlock(12, 36, 1, () => 'j', 'J', 'o', 1), X - 14, 161)
+    put(g, shadedBlock(48, 35, 2, (y) => (y < 5 ? 'J' : 'j'), 'J', 'o', 2), X - 2, 162)
+    g.rect(X + 40, 168, 7, 22, 's')
+    g.rect(X + 44, 168, 3, 22, 'd')
+    g.rect(X + 41, 172, 3, 14, 'h')
+    // the reset button: a steel square with three SMD pads on the left and two on the right (its brown cap is a sprite of its own)
+    put(g, shadedBlock(26, 24, 1, () => 'h', 'm', 'd', 2), X + 11, 3)
+    for (const y of [4, 11, 18]) {
+      g.rect(X + 5, y, 6, 4, 's')
+      g.rect(X + 5, y, 2, 4, 'd')
+    }
+    for (const y of [5, 17]) {
+      g.rect(X + 37, y, 6, 4, 's')
+      g.rect(X + 41, y, 2, 4, 'd')
+    }
+    // the 3 x 2 programming header for the USB chip, and the four silver pads of JP2 in two white rounded boxes below it
+    maleHeader(g, X + 57, 19, 3, 2)
+    for (const by of [38, 48]) {
+      g.rrect(X + 65, by, 22, 11, 4, 'w')
+      g.rrect(X + 66, by + 1, 20, 9, 3, 'k')
+      for (const px of [71, 81]) {
+        g.disc(X + px, by + 5.5, 3.3, 'z')
+        g.disc(X + px, by + 5.5, 2.2, 'h')
+      }
+    }
+    // the 2 x 3 header for the main chip (right edge)
+    maleHeader(g, X + 247, 86, 2, 3)
+    // the USB interface chip (a square QFN) with a pin-1 dot and legs on four sides
+    put(g, shadedBlock(21, 22, 1, (y) => (y < 7 ? 'a' : y < 15 ? 'b' : 'c'), 'L', 'D', 1), X + 67, 63)
+    g.disc(X + 70, 66, 1, 'p')
+    for (let k = 0; k < 7; k++) {
+      g.rect(X + 65, 65 + k * 3, 2, 1, 's')
+      g.rect(X + 88, 65 + k * 3, 2, 1, 's')
+      g.rect(X + 69 + k * 3, 61, 1, 2, 's')
+      g.rect(X + 69 + k * 3, 85, 1, 2, 's')
+    }
+    // the status LEDs' bodies, cream with a silver end each and the amber centre the lens sprite covers: L, TX, RX and ON
+    for (const [lx, ly, lh] of [[103, 41, 5], [103, 63, 6], [103, 72, 6], [224, 63, 6]]) {
+      put(g, shadedBlock(13, lh, 1, (y) => 'ABC'[Math.min(2, Math.floor((y * 3) / lh))], 'A', 'C', 1), X + lx, ly)
+      g.rect(X + lx, ly, 2, lh, 's')
+      g.rect(X + lx + 11, ly, 2, lh, 's')
+    }
+    // the reset-enable solder jumper: a white box with two pads
+    g.rrect(X + 102, 99, 14, 9, 2, 'w')
+    g.rrect(X + 103, 100, 12, 7, 1, 'k')
+    g.rect(X + 104, 101, 4, 5, 's')
+    g.rect(X + 110, 101, 4, 5, 'h')
+    // the 16 MHz crystal, a rounded steel can with a dark rim; its value is printed by the part
+    put(g, shadedBlock(43, 19, 8, () => 'd', 'd', 'o', 1), X + 52, 98)
+    put(g, shadedBlock(39, 15, 6, (y) => (y < 6 ? 'm' : y < 11 ? 'h' : 'n'), 'm', 'd', 1), X + 54, 100)
+    // the tantalum capacitor: yellow pads top and bottom with a black band between (its marking is printed by the part)
+    put(g, shadedBlock(13, 22, 1, (y) => (y < 6 || y > 15 ? 'Y' : 'u'), 'V', 'Z', 1), X + 8, 95)
+    // the voltage regulator: a steel tab on the left, a black body, three silver legs on the right
+    put(g, shadedBlock(10, 14, 1, () => 'h', 'm', 'd', 1), X + 12, 136)
+    put(g, shadedBlock(14, 26, 1, (y) => (y < 9 ? 'a' : y < 18 ? 'b' : 'c'), 'L', 'D', 1), X + 22, 129)
+    for (const y of [132, 141, 151]) {
+      g.rect(X + 36, y, 10, 4, 's')
+      g.rect(X + 36, y + 3, 10, 1, 'd')
+    }
+    // the SOIC-8 comparator with legs on both sides, a SOT-23 beside it and another SOT-23 near the fuse
+    put(g, shadedBlock(12, 11, 1, (y) => (y < 4 ? 'a' : y < 8 ? 'b' : 'c'), 'L', 'D', 1), X + 67, 126)
+    for (let k = 0; k < 4; k++) {
+      g.rect(X + 63, 127 + Math.round(k * 2.5), 4, 1, 's')
+      g.rect(X + 79, 127 + Math.round(k * 2.5), 4, 1, 's')
+    }
+    put(g, shadedBlock(8, 10, 1, () => 'c', 'L', 'D', 1), X + 82, 147)
+    for (const y of [148, 153]) g.rect(X + 80, y, 2, 2, 's')
+    g.rect(X + 90, 150, 2, 2, 's')
+    put(g, shadedBlock(7, 10, 1, () => 'c', 'L', 'D', 1), X + 27, 101)
+    for (const y of [102, 108]) g.rect(X + 24, y, 3, 2, 's')
+    g.rect(X + 34, 105, 3, 2, 's')
+    put(g, shadedBlock(5, 11, 1, () => 'c', 'L', 'D', 1), X + 107, 111)
+    for (const y of [112, 116, 120]) {
+      g.rect(X + 105, y, 2, 1, 's')
+      g.rect(X + 112, y, 2, 1, 's')
+    }
+    // the two electrolytic capacitors seen from above: a black SMD base with silver pads above and below, a steel disc with an inner
+    // ring, and the dark polarity band along the bottom (their value is printed by the part)
+    for (const [cx, cy] of [[70, 176], [99, 176]]) {
+      g.rect(X + cx - 3, cy - 16, 6, 3, 's')
+      g.rect(X + cx - 3, cy + 13, 6, 3, 's')
+      put(g, shadedBlock(27, 27, 4, () => 'u', 'y', 'o', 1), X + cx - 13.5, cy - 13.5)
+      g.disc(X + cx, cy, 12.5, 'd')
+      g.disc(X + cx - 0.5, cy - 0.5, 11.8, 'h')
+      g.disc(X + cx - 1.5, cy - 1.5, 9.5, 'm')
+      g.paint(X + cx - 13, cy + 5, 26, 9, 'p', 'dhm')
+    }
+    // the rectifier diode at the bottom edge with a silver pad at each end, and the gold test pad with a silver tab beside the jack
+    put(g, shadedBlock(15, 10, 1, () => 'u', 'y', 'o', 1), X + 77, 196)
+    g.rect(X + 71, 196, 6, 10, 's')
+    g.rect(X + 92, 196, 6, 10, 's')
+    g.rect(X + 91, 196, 1, 10, 'W')
+    ellipse(g, X + 13, 200, 6, 3.5, 'g')
+    g.disc(X + 13, 199, 1.2, 's')
+    put(g, shadedBlock(13, 6, 2, () => 'h', 'm', 'd', 1), X + 26, 197)
+    // the ATmega328P in its 28-pin package as the photo has it: a 144 x 32 charcoal body with a lit top edge, white legs in a black
+    // shelf along both long sides, two big round dimples, the pin-1 dimple and triangle and the notch at the right end
+    put(g, shadedBlock(144, 40, 2, (y) => (y < 6 ? 'o' : y < 34 ? (y < 16 ? 'F' : y < 26 ? 'H' : 'I') : 'o'), 'P', 'o', 1), X + 113, 127)
+    for (let i = 0; i < 14; i++) {
+      for (const y of [128, 164]) {
+        g.rect(X + 116 + 10 * i, y, 4, 3, 'S')
+        g.rect(X + 116 + 10 * i, y + 2, 4, 1, 'T')
+      }
+    }
+    g.disc(X + 133, 148, 4, 'o')
+    g.disc(X + 236, 148, 4, 'o')
+    g.disc(X + 254, 146, 4, 'o')
+    g.disc(X + 246, 138, 1.6, 'o')
+    for (let k = 0; k < 4; k++) g.rect(X + 242 + k, 135 + k, 5 - 2 * k < 1 ? 1 : 5 - 2 * k, 1, 'K')
+    // the Arduino mark: two thick rings (an infinity) with a minus and a plus
+    for (const cx of [139.5, 161.5]) {
+      ellipse(g, X + cx, 55.6, 13.5, 11.7, 'w')
+      ellipse(g, X + cx, 55.6, 6.6, 6.6, 'k')
+    }
+    g.rect(X + 135, 54, 9, 3, 'w')
+    g.rect(X + 157, 54, 9, 3, 'w')
+    g.rect(X + 160, 51, 3, 9, 'w')
+    // the UNO plate: a dotted stadium outline, a dot every 3 pixels along it
+    {
+      const w = 48
+      const h = 23
+      const r = h / 2
+      const straight = w - h
+      const perimeter = 2 * straight + 2 * Math.PI * r
+      for (let t = 0; t < perimeter; t += 3) {
+        let px: number
+        let py: number
+        if (t < straight) {
+          px = r + t
+          py = 0
+        } else if (t < straight + Math.PI * r) {
+          const a = -Math.PI / 2 + (t - straight) / r
+          px = r + straight + r * Math.cos(a)
+          py = r + r * Math.sin(a)
+        } else if (t < 2 * straight + Math.PI * r) {
+          px = r + straight - (t - straight - Math.PI * r)
+          py = h - 1
+        } else {
+          const a = Math.PI / 2 + (t - 2 * straight - Math.PI * r) / r
+          px = r + r * Math.cos(a)
+          py = r + r * Math.sin(a)
+        }
+        g.set(X + 178 + Math.round(px), 44 + Math.round(py), 'w')
+      }
+    }
+    const { edge: _edge, ...dip } = DIP_COLORS
+    return g.build({ ...dip, ...UNO_PALETTE }, '#050509')
+  })
+}
+
+/**
+ * The four female header strips on a grid as big as the board's, so it lays exactly over the board sprite (the part draws it
+ * right after the board; wires are drawn over it). Black plastic with a lit top edge, faint dividers between the cells and a
+ * square hole with a lighter rim in each.
+ */
+export function unoHeaderSprite(): Sprite {
+  return sprite('uno-headers', () => {
+    const X = UNO_PAD
+    const g = new PixelGrid(X + UNO_W, UNO_H)
+    for (const h of UNO_HEADERS) {
+      put(g, shadedBlock(h.n * 10 + 2, 11, 1, () => 'N', 'y', 'p', 1), X + h.x * 10 - 6, h.y * 10 - 5)
+      for (let k = 1; k < h.n; k++) g.rect(X + (h.x + k) * 10 - 6, h.y * 10 - 4, 1, 9, 'd')
+      for (let k = 0; k < h.n; k++) {
+        g.rect(X + (h.x + k) * 10 - 3, h.y * 10 - 3, 6, 6, 'm')
+        g.rect(X + (h.x + k) * 10 - 2, h.y * 10 - 2, 4, 4, 'x')
+      }
+    }
+    return g.build({ N: '#1a1a1d', y: '#3a3a40', p: '#0a0a0c', x: '#000000', m: '#34343a', d: '#26262a' }, '#050509')
+  })
+}
+
+/**
+ * The USB plug on its cable, from the cut end (left, fading out) to the steel neck (right), 210 x 60 art pixels, as on the clear
+ * blue cable the user sent: a translucent blue cable, three dark ribs of strain relief, a clear blue boot a little smaller than
+ * the socket (44 against its 50) and a short silver neck that goes into the socket.
+ */
+export function unoPlugSprite(): Sprite {
+  return sprite('uno-plug', () => {
+    const { w, h } = UNO_PLUG
+    const g = new PixelGrid(w, h)
+    const palette: Record<string, string> = {}
+    const blue: Record<string, [number, number, number]> = {
+      L: [200, 232, 255], a: [140, 205, 255], b: [88, 170, 245], c: [58, 135, 228], d: [38, 100, 195], D: [24, 66, 140],
+    }
+    const letters = 'LabcdD'
+    for (const [k, [r, gg, b]] of Object.entries(blue)) palette[k] = `rgb(${r},${gg},${b})`
+    // eight steps of the cut end fading into the board: letters beyond the plain tones, each with its own alpha
+    const fadeLetter = (tone: string, step: number): string => {
+      const ch = String.fromCharCode(0x100 + letters.indexOf(tone) * 8 + step)
+      const [r, gg, b] = blue[tone]
+      palette[ch] = `rgba(${r},${gg},${b},${(step + 0.5) / 8})`
+      return ch
+    }
+    const toneAt = (t: number): string => letters[Math.min(5, Math.floor(t * 6))]
+    // the cable: 18 high, a clear blue tube with a lit top, fading out over its first 56 pixels
+    const FADE = 56
+    for (let x = 0; x < 104; x++) {
+      for (let y = 0; y < 18; y++) {
+        const tone = toneAt(y / 18)
+        g.set(x, 21 + y, x < FADE ? fadeLetter(tone, Math.min(7, Math.floor((x / FADE) * 8))) : tone)
+      }
+    }
+    // the strain relief: three dark ribs one after another, a little taller than the cable
+    for (const x0 of [104, 109, 114]) {
+      for (let y = 16; y < 44; y++) for (let x = x0; x < x0 + 3; x++) g.set(x, y, y < 20 ? 'c' : y < 38 ? 'D' : 'd')
+      for (let y = 16; y < 44; y++) g.set(x0 + 3, y, y < 20 ? 'a' : 'c')
+    }
+    // the boot: 78 x 44, a clear blue block with rounded corners, a lit top edge and a darker lower half
+    const bx = 119
+    const by = 8
+    const bw = 78
+    const bh = 44
+    const mask = new PixelGrid(bw, bh)
+    mask.rrect(0, 0, bw, bh, 4, 'a')
+    for (let y = 0; y < bh; y++) {
+      for (let x = 0; x < bw; x++) {
+        if (mask.get(x, y) === '.') continue
+        const edgeTop = mask.get(x, y - 1) === '.' || mask.get(x, y - 2) === '.'
+        const edgeLeft = mask.get(x - 1, y) === '.'
+        const edgeBottom = mask.get(x, y + 1) === '.'
+        const edgeRight = mask.get(x + 1, y) === '.'
+        g.set(bx + x, by + y, edgeTop || edgeLeft ? 'L' : edgeBottom || edgeRight ? 'D' : toneAt(0.18 + (y / bh) * 0.7))
+      }
+    }
+    // a pale reflection along the top of the clear boot
+    for (let x = 0; x < 62; x++) g.set(bx + 8 + x, by + 3, 'a')
+    // the steel neck going into the socket: a short silver sleeve, narrower than the boot, with a lit top and a dark underside
+    for (let x = 197; x < 210; x++) {
+      for (let y = 18; y < 42; y++) {
+        const chamfer = x >= 207 && (y < 18 + (x - 206) || y >= 42 - (x - 206))
+        if (chamfer) continue
+        g.set(x, y, y < 21 ? 'm' : y < 36 ? 'H' : 'E')
+      }
+    }
+    palette.m = '#eef0f4'
+    palette.H = '#cfd3da'
+    palette.E = '#8d93a0'
+    return g.build(palette, null, null)
+  })
+}
+
+/** A status LED's lens, 4 x 4 art pixels: a small rounded dome in four tones, dim while off, bright with a spot while on. */
+export function unoLensSprite(color: 'green' | 'orange' | 'yellow', on: boolean): Sprite {
+  return sprite(`uno-lens-${color}-${on ? 'on' : 'off'}`, () => {
+    const g = new PixelGrid(4, 4)
+    g.rrect(0, 0, 4, 4, 1, 'a')
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (g.get(x, y) !== '.') g.set(x, y, 'abcd'[y])
+    if (on) g.set(1, 1, 'w')
+    const tones = {
+      green: { on: { a: '#c8ffd8', b: '#6dffa0', c: '#39ff88', d: '#1fb85c', w: '#ffffff' }, off: { a: '#c9c28a', b: '#b8ad6c', c: '#a08c4a', d: '#7a6a38', w: '#c9c28a' } },
+      orange: { on: { a: '#ffe0a8', b: '#ffb43a', c: '#ff9a1f', d: '#c46c0c', w: '#ffffff' }, off: { a: '#e4b878', b: '#d4a052', c: '#b8843a', d: '#8a6026', w: '#e4b878' } },
+      yellow: { on: { a: '#fff4b0', b: '#ffe566', c: '#ffd21f', d: '#b89410', w: '#ffffff' }, off: { a: '#e4c880', b: '#d4b058', c: '#b8923c', d: '#8a6e26', w: '#e4c880' } },
+    }[color][on ? 'on' : 'off']
+    return g.build(tones, '#0a0a0e')
+  })
+}
+
+/** The brown cap of the reset button, a 12 x 12 dome: six tones lit from the upper left; pressed, it sits darker with no highlight. */
+export function unoResetSprite(down: boolean): Sprite {
+  return sprite(`uno-reset-${down ? 'down' : 'up'}`, () => {
+    const g = new PixelGrid(12, 12)
+    g.disc(6, 6, 6, 'f')
+    for (let y = 0; y < 12; y++) {
+      for (let x = 0; x < 12; x++) {
+        if (g.get(x, y) === '.') continue
+        g.set(x, y, 'abcdef'[Math.min(5, Math.floor(((x + y) / 22) * 6))])
+      }
+    }
+    if (!down) g.set(3, 3, 'w')
+    const up = { a: '#c98a7a', b: '#b0634f', c: '#9c4a38', d: '#823828', e: '#6a2a1c', f: '#4e1e14', w: '#e8c0b4' }
+    const dn = { a: '#a8705f', b: '#8f4f3e', c: '#7c3c2c', d: '#682e20', e: '#542218', f: '#3e1810', w: '#a8705f' }
+    return g.build(down ? dn : up, '#0a0a0e')
+  })
+}
+
 // ---------------------------------------------------------------- capacitors
 
 /**
@@ -1486,4 +1956,70 @@ export function segDisplaySprite(): Sprite {
 /** The four-digit display: the same black body, four digit cells wide (200 x 70 art pixels), grid cell (0, 0) at world (-150, 10). */
 export function seg4DisplaySprite(): Sprite {
   return segBodySprite('seg7x4', 200)
+}
+
+// ---------------------------------------------------------------- 1602 character LCD with I2C backpack
+
+/** Board size in art pixels: 0.1" = 10, so the module is about 80 x 36 mm like the real one. */
+export const LCD_W = 316
+export const LCD_H = 142
+/** The metal frame round the glass, the glass itself (the part draws the dots there) and the first pad of the 16 pin header. */
+export const LCD_BEZEL = { x: 12, y: 27, w: 289, h: 96 }
+export const LCD_SCREEN = { x: 23, y: 46, w: 266, h: 58 }
+export const LCD_PAD0 = { x: 26, y: 8 }
+/** The white status lamp against the frame's right side, centred on the frame's height. */
+export const LCD_LAMP = { x: 301, y: 49, w: 10, h: 52 }
+
+/**
+ * A 1602 LCD module seen from the front, upright (references: the QAPASS 1602 I2C module photo the user sent 2026-10-14, the front and
+ * the back of one board; the photo of the front is turned upside down). A green PCB with four mounting holes, the 16 gold pads of
+ * the display header along the top edge (pin 1 at the left), the black metal frame with the blue glass, and the light plastic tab of
+ * the backlight at the right edge. The backpack with the PCF8574 is behind the board: only its four pins show, as legs the part draws
+ * on the left. The part draws the glass (dots), the printed pin names and the legs. Cell (0, 0) is at world (0, 0).
+ */
+export function lcd1602Sprite(): Sprite {
+  return sprite('lcd1602', () => {
+    const g = new PixelGrid(LCD_W, LCD_H)
+    const mask = new PixelGrid(LCD_W, LCD_H)
+    mask.rrect(0, 0, LCD_W, LCD_H, 3, 'a')
+    // the green solder mask: a little lighter along the top and darker along the bottom, with a lit top and left edge
+    put(g, shadedMask(mask, (y) => (y < 22 ? 'n' : y > 118 ? 'p' : 'k'), 'l', 'q', 2), 0, 0)
+    // the four mounting holes: a gold ring round a clear hole
+    for (const [hx, hy] of [[9, 9], [306, 9], [9, 132], [306, 132]]) {
+      g.disc(hx, hy, 7, 'f')
+      g.disc(hx, hy, 5, '.')
+    }
+    // the display header: 16 tinned pads, each a small steel-coloured block with a lit top left and a shaded bottom right
+    for (let k = 0; k < 16; k++) {
+      const x = LCD_PAD0.x + 10 * k - 3
+      const y = LCD_PAD0.y - 5
+      put(g, shadedBlock(7, 10, 2, () => 's', 'S', 'd', 1), x, y)
+    }
+    // the frame: black metal with a lit top and left edge, and the dark recess the glass sits in (its lower and right rim catch the light)
+    put(g, shadedBlock(LCD_BEZEL.w, LCD_BEZEL.h, 2, (y) => (y < 4 ? 'm' : 'j'), 'J', 'o', 2), LCD_BEZEL.x, LCD_BEZEL.y)
+    g.rect(LCD_SCREEN.x - 2, LCD_SCREEN.y - 2, LCD_SCREEN.w + 4, LCD_SCREEN.h + 4, 'r')
+    g.rect(LCD_SCREEN.x - 2, LCD_SCREEN.y + LCD_SCREEN.h + 2, LCD_SCREEN.w + 5, 1, 'R')
+    g.rect(LCD_SCREEN.x + LCD_SCREEN.w + 2, LCD_SCREEN.y - 2, 1, LCD_SCREEN.h + 4, 'R')
+    return g.build(
+      {
+        k: '#239b4b', n: '#27a553', p: '#1f8c43', l: '#4cc07a', q: '#16743a', f: '#d9b44a', s: '#c4c9d1', S: '#eef1f5', d: '#7d838f', o: '#14161a',
+        j: '#1b1b21', m: '#2a2a32', J: '#3c3c46', r: '#0a0a0f', R: '#30303b', t: '#e6e8ec', u: '#c9ccd3', T: '#f8f9fb', y: '#8d929c',
+      },
+      '#06130b',
+    )
+  })
+}
+
+/** The white status lamp beside the frame (10 x 52): the two corners at the board's edge are rounded, the two against the frame square. Lit it is bright white, dark a pale grey. */
+export function lcdLampSprite(on: boolean): Sprite {
+  return sprite(`lcd-lamp-${on ? 'on' : 'off'}`, () => {
+    const mask = new PixelGrid(LCD_LAMP.w, LCD_LAMP.h)
+    mask.rrect(0, 0, LCD_LAMP.w, LCD_LAMP.h, 5, 'a')
+    mask.rect(0, 0, 5, LCD_LAMP.h, 'a')
+    const g = shadedMask(mask, (y) => (y < LCD_LAMP.h / 2 ? 't' : 'u'), 'T', 'y', 1)
+    return g.build(
+      on ? { t: '#ffffff', u: '#f1f4fa', T: '#ffffff', y: '#cfd5df' } : { t: '#b9bdc6', u: '#a4a8b2', T: '#d5d8de', y: '#7e838d' },
+      '#06130b',
+    )
+  })
 }
