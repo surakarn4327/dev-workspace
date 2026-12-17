@@ -1,0 +1,234 @@
+//@version=5
+indicator("HTF Demand/Supply", overlay=true, max_boxes_count=500, max_labels_count=500, max_bars_back=5000, dynamic_requests=true)
+
+// =====================================================================================================
+// HTF Demand/Supply — ดู Demand/Supply ของไทม์เฟรมใหญ่บนชาร์ตไทม์เฟรมเล็ก (กล่องล้วน ไม่มีขอบ — ✔ = พึ่งแตะ, 𝑿 = ถูกแตะแล้ว)
+// หลักการหาโซน = ชุดเดียวกับ DM/SP ใน "Smart Indicator":
+//   - ทุกครั้งที่แท่ง HTF ปิด เช็ค FVG 3 แท่ง (A = เก่าสุด, B = แท่งกระชาก, C = แท่งที่เพิ่งปิด)
+//     bullish: low C > high A / bearish: high C < low A
+//   - สร้างโซนจาก "แท่ง A ทั้งแท่ง (high-low)" สลับกับ FVG ตาม chain: เริ่ม chain ใหม่ (ยังไม่เคยมี /
+//     ทิศเปลี่ยน / แท่ง A เลยเวลาที่รอไปแล้ว) หรือแท่ง A = แท่ง C ของโซนรอบก่อนพอดี
+//   - ราคาทะลุขอบไกล = ลบกล่องทิ้ง
+//   - แตะครั้งแรก = "พึ่งแตะ" (ยังดูเหมือนปกติ) — จบสถานะเป็น "ถูกแตะแล้ว" (สีเทา หรือลบ) ตอนมีกล่องอื่น
+//     ใน TF เดียวกันโดนแตะใหม่ แล้วแช่แข็งขอบขวาที่แท่งที่ตัวเองโดนแตะ + 2 แท่ง
+// ดึงข้อมูล HTF แบบไม่ repaint (expr[1] + lookahead_on) / เช็คแตะ-ทะลุด้วยแท่งของชาร์ตที่เปิดดู
+// วาดด้วย xloc.bar_index (กันตกช่วงตลาดปิดตอนยืด) — กล่องเก่าเกิน 9,000 แท่งสลับไปวาดด้วยเวลา (ลิมิตของ Pine)
+// =====================================================================================================
+
+grpTf = "ไทม์เฟรม HTF"
+tf1On = input.bool(true, "", inline="tf1", group=grpTf)
+tf1 = input.timeframe("60", "ไทม์เฟรม 1", inline="tf1", tooltip="ต้องใหญ่กว่าหรือเท่ากับไทม์เฟรมของชาร์ตที่เปิดดู", group=grpTf)
+tf2On = input.bool(false, "", inline="tf2", group=grpTf)
+tf2 = input.timeframe("240", "ไทม์เฟรม 2", inline="tf2", group=grpTf)
+
+grpZone = "ตั้งค่า Demand/Supply"
+demandColor = input.color(color.new(color.green, 85), "Demand", inline="zonecolor", group=grpZone)
+supplyColor = input.color(color.new(color.red, 85), "Supply", inline="zonecolor", group=grpZone)
+touchedColor = input.color(color.new(color.gray, 85), "ถูกแตะ", inline="zonecolor", group=grpZone)
+extendUntouched = input.bool(false, "ยืดกล่อง", tooltip="เปิด = ยืดกล่องที่ยังไม่ถูกแตะไปจนถึงแท่งปัจจุบัน / ปิด = กล่องยาวเท่าบนชาร์ต TF นั้น (กลางแท่ง A ถึงกลางแท่ง C) ย่อส่วนลงมาบนชาร์ตที่เปิดดู", group=grpZone)
+showTouched = input.bool(true, "แสดงกล่องที่ถูกแตะแล้ว", tooltip="ปิด = กล่องที่ถูกแตะแล้วหายไปเลย แทนที่จะเปลี่ยนเป็นสีเทา", group=grpZone)
+alertTouch = input.bool(true, "แจ้งเตือนตอนแตะโซน", tooltip="ยิงตอนราคาแตะโซนครั้งแรก (ขึ้น ✔) — ต้องสร้าง Alert ใน TradingView แล้วเลือกเงื่อนไข 'Any alert() function call' ด้วย", group=grpZone)
+
+// ค่าคงที่ (ล็อกไว้ ไม่ต้องตั้ง)
+EXTEND_AHEAD = 12 // โหมดยืด: ยืดเลยแท่งปัจจุบันไปอีกกี่แท่ง (แท่งของชาร์ต)
+MAX_ZONES = 50 // จำนวนกล่องสูงสุดต่อ TF (เกิน = ลบเก่าสุด)
+BAR_LIMIT = 9000 // Pine อ้างอิงย้อนหลังด้วย bar_index ได้ไม่เกิน ~9,915 แท่ง
+chartMs = timeframe.in_seconds(timeframe.period) * 1000
+
+// =====================================================================================================
+
+type ZoneBox
+    box b = na
+    label lbl = na // "𝑿" กลางกล่อง — มีเฉพาะกล่องที่ถูกแตะแล้ว (glyph Mathematical Bold Italic เหมือนต้นฉบับ)
+    bool bullish = na
+    float top = na
+    float bottom = na
+    int left = na // bar_index ขอบซ้าย (แท่งแรกของแท่ง HTF A)
+    int right = na // bar_index ขอบขวา
+    int leftTime = na // ค่าเดียวกันหน่วยเวลา (ms)
+    int rightTime = na
+    bool useTime = false // true = สลับไปวาดด้วย xloc.bar_time แล้ว
+    bool touched = false // จบสถานะ "ถูกแตะแล้ว"
+    bool justTouched = false // "พึ่งแตะ" (ยังไม่จบสถานะ)
+    int justTouchedBar = na
+    int touchFreezePos = na // ขอบขวาตอนจบสถานะ = แท่งที่โดนแตะ + 2
+    int touchFreezeTime = na
+
+type TfState
+    array<ZoneBox> zones
+    bool lastBullish = na // na = ยังไม่เริ่ม chain
+    int expectedA = na // เวลาเปิดแท่ง A ที่ต้องตรงถึงจะสร้างโซนรอบถัดไป (= แท่ง C ของโซนรอบก่อน)
+    int prevTC = na
+    int nShift = 0 // แท่งแรกสุดของชาร์ตมักเริ่มกลางแท่ง HTF — รอให้เห็นครบก่อนค่อยสร้าง
+    int s0 = na // bar_index ที่แท่ง HTF ปัจจุบันเริ่ม
+    int s1 = na // ... แท่ง C
+    int s2 = na // ... แท่ง B
+    int s3 = na // ... แท่ง A
+    int t0 = na // เวลาของแท่งชาร์ตที่ s0..s3 ชี้
+    int t1 = na
+    int t2 = na
+    int t3 = na
+
+// เก็บแค่ชนิดโซนที่โดนแตะ ("Demand"/"Supply") ไว้รวมเป็นข้อความตอนท้าย
+touchText(bool bullish, string tf, float top, float bottom) =>
+    bullish ? "Demand" : "Supply"
+
+method bgColor(ZoneBox this) =>
+    this.touched ? touchedColor : this.bullish ? demandColor : supplyColor
+
+method midX(ZoneBox this) =>
+    this.useTime ? int(math.round(math.avg(this.leftTime, this.rightTime))) : int(math.round(math.avg(this.left, this.right)))
+
+// ตั้งเครื่องหมายกลางกล่อง: "✔" = พึ่งแตะ, "𝑿" = ถูกแตะแล้ว (สร้าง label ถ้ายังไม่มี)
+method setMark(ZoneBox this, string txt) =>
+    if na(this.lbl)
+        this.lbl := label.new(this.midX(), math.avg(this.top, this.bottom), txt, xloc=this.useTime ? xloc.bar_time : xloc.bar_index, style=label.style_label_center, color=color.new(color.white, 100), textcolor=color.black, size=size.small)
+    else
+        label.set_text(this.lbl, txt)
+    true
+
+method remove(ZoneBox this) =>
+    box.delete(this.b)
+    label.delete(this.lbl)
+    true
+
+// กล่องที่ขอบซ้ายห่างเกิน BAR_LIMIT แท่ง สร้างใหม่ด้วย xloc.bar_time (Pine v5 ไม่มี box.set_xloc)
+method ensureXloc(ZoneBox this) =>
+    if not this.useTime and bar_index - this.left > BAR_LIMIT
+        this.useTime := true
+        box.delete(this.b)
+        this.b := box.new(this.leftTime, this.top, this.rightTime, this.bottom, xloc=xloc.bar_time, border_width=0, bgcolor=this.bgColor())
+        if not na(this.lbl)
+            txt = label.get_text(this.lbl)
+            label.delete(this.lbl)
+            this.lbl := na
+            this.setMark(txt)
+    true
+
+method moveRight(ZoneBox this, int newRight, int newRightTime) =>
+    this.right := newRight
+    this.rightTime := newRightTime
+    box.set_right(this.b, this.useTime ? newRightTime : newRight)
+    if not na(this.lbl)
+        label.set_x(this.lbl, this.midX())
+    true
+
+// จบสถานะกล่อง "พึ่งแตะ" ทั้งหมด (ยกเว้นตัวที่พึ่งแตะในแท่งนี้เอง)
+method finalizeJustTouched(TfState this) =>
+    if array.size(this.zones) > 0
+        for i = array.size(this.zones) - 1 to 0
+            z = array.get(this.zones, i)
+            if z.justTouched and z.justTouchedBar != bar_index
+                z.justTouched := false
+                z.touched := true
+                if showTouched
+                    if extendUntouched
+                        z.moveRight(z.touchFreezePos, z.touchFreezeTime)
+                    box.set_bgcolor(z.b, touchedColor)
+                    z.setMark("𝑿")
+                else
+                    z.remove()
+                    array.remove(this.zones, i)
+    true
+
+method process(TfState this, bool enabled, string tf) =>
+    // C = [1] (เพิ่งปิด), B = [2], A = [3]
+    [hC, lC, hA, lA, tA, tC] = request.security(syminfo.tickerid, tf, [high[1], low[1], high[3], low[3], time[3], time[1]], lookahead=barmerge.lookahead_on)
+    validTf = timeframe.in_seconds(tf) >= timeframe.in_seconds(timeframe.period)
+
+    isNewHtf = not na(tC) and (na(this.prevTC) or tC != this.prevTC)
+    if isNewHtf
+        this.prevTC := tC
+        this.nShift += 1
+        this.s3 := this.s2
+        this.s2 := this.s1
+        this.s1 := this.s0
+        this.s0 := bar_index
+        this.t3 := this.t2
+        this.t2 := this.t1
+        this.t1 := this.t0
+        this.t0 := time
+
+    // ข้อความแจ้งเตือนของกล่องที่โดนแตะครั้งแรกในแท่งนี้ (ว่าง = ไม่มี)
+    string msg = ""
+
+    // อัปเดตกล่องเดิม: ทะลุ = ลบ / แตะครั้งแรก = พึ่งแตะ / ยืด
+    anyNewJust = false
+    if array.size(this.zones) > 0
+        for i = array.size(this.zones) - 1 to 0
+            z = array.get(this.zones, i)
+            z.ensureXloc()
+            filled = z.bullish ? low <= z.bottom : high >= z.top
+            if filled
+                z.remove()
+                array.remove(this.zones, i)
+            else
+                if not z.touched and not z.justTouched and high >= z.bottom and low <= z.top
+                    z.justTouched := true
+                    z.justTouchedBar := bar_index
+                    z.touchFreezePos := bar_index + 2
+                    z.touchFreezeTime := time + 2 * chartMs
+                    z.setMark("✔")
+                    msg := msg + touchText(z.bullish, tf, z.top, z.bottom)
+                    anyNewJust := true
+                if not z.touched and extendUntouched
+                    z.moveRight(bar_index + EXTEND_AHEAD, time + EXTEND_AHEAD * chartMs)
+    if anyNewJust
+        this.finalizeJustTouched()
+
+    // หาโซนใหม่ ตอนแท่ง HTF เพิ่งปิด
+    if enabled and validTf and isNewHtf and this.nShift >= 5 and not na(hA) and not na(hC) and not na(this.s3)
+        bullGap = lC > hA
+        bearGap = hC < lA
+        if bullGap or bearGap
+            isChainReset = na(this.lastBullish) or this.lastBullish != bullGap or tA > this.expectedA
+            if isChainReset or tA == this.expectedA
+                // ย่อส่วนจากชาร์ต HTF ลงมา: บนชาร์ต HTF กล่องเริ่ม "กลางแท่ง A" จบ "กลางแท่ง C" (ยาว 2 แท่ง HTF)
+                // บน LTF จึงใช้จุดกึ่งกลางของช่วงแท่งย่อยที่ประกอบเป็นแท่ง A และแท่ง C แทน
+                // ไม่ยืด = จบกลางแท่ง C / ยืด = ถึงแท่งปัจจุบัน + EXTEND_AHEAD
+                // แท่ง A กินช่วง bar_index s3 .. s2-1 → กลาง = (s3 + s2 - 1) / 2 (ชาร์ต TF เดียวกัน = แท่ง A พอดี)
+                left = int(math.round((this.s3 + this.s2 - 1) / 2))
+                leftTime = int(math.round((this.t3 + this.t2 - chartMs) / 2))
+                right = extendUntouched ? bar_index + EXTEND_AHEAD : int(math.round((this.s1 + this.s0 - 1) / 2))
+                rightTime = extendUntouched ? time + EXTEND_AHEAD * chartMs : int(math.round((this.t1 + this.t0 - chartMs) / 2))
+                newBox = box.new(left, hA, right, lA, xloc=xloc.bar_index, border_width=0, bgcolor=bullGap ? demandColor : supplyColor)
+                // เช็คทะลุ/แตะตั้งแต่แท่งที่สร้างเลย
+                newFilled = bullGap ? low <= lA : high >= hA
+                newTouched = high >= lA and low <= hA
+                if newFilled
+                    box.delete(newBox)
+                else
+                    newZone = ZoneBox.new(b=newBox, bullish=bullGap, top=hA, bottom=lA, left=left, right=right, leftTime=leftTime, rightTime=rightTime, justTouched=newTouched, justTouchedBar=bar_index, touchFreezePos=bar_index + 2, touchFreezeTime=time + 2 * chartMs)
+                    array.push(this.zones, newZone)
+                    if newTouched
+                        newZone.setMark("✔")
+                        msg := msg + touchText(bullGap, tf, hA, lA)
+                        this.finalizeJustTouched()
+                    if array.size(this.zones) > MAX_ZONES
+                        array.shift(this.zones).remove()
+                this.expectedA := tC
+            this.lastBullish := bullGap
+    [enabled and not validTf, msg]
+
+var TfState st1 = TfState.new(zones=array.new<ZoneBox>())
+var TfState st2 = TfState.new(zones=array.new<ZoneBox>())
+
+[bad1, msg1] = st1.process(tf1On, tf1)
+[bad2, msg2] = st2.process(tf2On, tf2)
+
+// แจ้งเตือนตอนราคาแตะโซนครั้งแรก (✔) — สร้าง Alert ใน TradingView แล้วเลือกเงื่อนไข "Any alert() function call"
+// ยิงทันทีที่ราคาแตะ (ไม่รอแท่งปิด) แจ้งได้ไม่เกิน 1 ครั้งต่อแท่ง
+// ข้อความ: "NAS100 แตะ Demand" / "NAS100 แตะ Supply" (แท่งเดียวแตะทั้งคู่ = "NAS100 แตะ Demand และ Supply")
+alertMsg = msg1 + msg2
+hitDemand = str.contains(alertMsg, "Demand")
+hitSupply = str.contains(alertMsg, "Supply")
+if alertTouch and (hitDemand or hitSupply)
+    alert(syminfo.ticker + " แตะ " + (hitDemand and hitSupply ? "Demand และ Supply" : hitDemand ? "Demand" : "Supply"), alert.freq_once_per_bar)
+
+// แจ้งเตือนมุมจอถ้าตั้ง TF เล็กกว่าชาร์ต
+var table warnTable = table.new(position.top_right, 1, 1)
+if barstate.islast
+    if bad1 or bad2
+        table.cell(warnTable, 0, 0, "HTF Demand/Supply: ไทม์เฟรมที่ตั้งต้องใหญ่กว่าหรือเท่ากับชาร์ต", text_color=color.white, bgcolor=color.new(color.red, 20), text_size=size.small)
+    else
+        table.clear(warnTable, 0, 0)
