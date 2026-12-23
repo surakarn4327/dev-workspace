@@ -67,6 +67,20 @@
                                                    "5173"
                                                ],
                                "port":  5173
+                           },
+                           {
+                               "name":  "nayok-trader",
+                               "runtimeExecutable":  "npm",
+                               "runtimeArgs":  [
+                                                   "--prefix",
+                                                   "nayok-trader",
+                                                   "run",
+                                                   "dev",
+                                                   "--",
+                                                   "--port",
+                                                   "5174"
+                                               ],
+                               "port":  5174
                            }
                        ]
 }
