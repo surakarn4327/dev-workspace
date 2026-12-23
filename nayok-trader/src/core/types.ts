@@ -2,7 +2,7 @@ export type TileKind = 'g' | 'r' | 'w'; // grass, road, water
 
 export type BuildingKind =
   | 'house' | 'shop' | 'noodle' | 'mart'
-  | 'govhouse' | 'vault'
+  | 'govhouse' | 'vault' | 'ruin'
   | 'park' | 'police' | 'school' | 'market' | 'temple' | 'hospital';
 
 export interface Building {
@@ -19,8 +19,12 @@ export interface Building {
 
 export type Trait = 'hardworking' | 'lazy' | 'thrifty' | 'spender' | 'bold' | 'calm' | 'grumpy' | 'social';
 
+/** The five faces the player gets to know. */
+export type Role = 'noodle' | 'gossip' | 'secretary' | 'boss' | 'reporter';
+
 export interface Citizen {
   id: number;
+  role?: Role;
   name: string;
   home: number | null;
   /** Building id, 'win' for a motorbike taxi rider, or null when jobless. */
@@ -68,7 +72,7 @@ export interface NewsItem {
 
 export interface GameState {
   version: 1;
-  cityName: string;
+  countryName: string;
   currency: string;
   createdAt: number;
   startBalance: number;
@@ -79,6 +83,8 @@ export interface GameState {
   /** Days the player reported in, keyed `YYYY-MM-DD`. */
   checkins: Record<string, 'trade' | 'none'>;
   missStreak: number;
+  /** Day of the last newspaper the player opened. */
+  paperSeen: string;
   trust: number;
   budget: number;
   pendingTax: number;

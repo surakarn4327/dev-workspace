@@ -15,6 +15,7 @@
     "vitest": "^5.0.3"
   },
   "dependencies": {
-    "@fontsource/mitr": "^5.2.0"
+    "@fontsource/chonburi": "^5.3.1",
+    "@fontsource/mali": "^5.3.1"
   }
 }

@@ -19,6 +19,7 @@ export const BUILDINGS: Record<BuildingKind, BuildingInfo> = {
   mart: { name: 'ร้านสะดวกซื้อ', size: 1, jobs: 3, homes: 0, joy: 0, text: 'ชาวเมืองเปิดเอง' },
   govhouse: { name: 'ทำเนียบ', size: 2, jobs: 4, homes: 0, joy: 0, text: 'ที่ทำงานของท่านนายก' },
   vault: { name: 'คลังเงิน', size: 2, jobs: 2, homes: 0, joy: 0, text: 'เงินในคลังเท่ากับพอร์ตจริงของคุณ' },
+  ruin: { name: 'ตึกร้างนายกเก่า', size: 2, jobs: 0, homes: 0, joy: 0, text: 'โครงการร้อยล้านที่เหลือแต่เสา เงินหายไปพร้อมนายกคนก่อน' },
   park: { name: 'สวนสาธารณะ', size: 1, jobs: 1, homes: 0, cost: 120, joy: 3, text: 'ที่พักใจของคนทั้งเมือง' },
   police: { name: 'สถานีตำรวจ', size: 1, jobs: 4, homes: 0, cost: 300, joy: 4, text: 'งาน 4 ตำแหน่ง คนอุ่นใจขึ้น' },
   market: { name: 'ตลาดสด', size: 2, jobs: 6, homes: 0, cost: 450, joy: 5, text: 'งาน 6 ตำแหน่ง มีของกินทั้งวัน' },

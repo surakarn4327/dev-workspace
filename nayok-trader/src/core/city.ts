@@ -158,12 +158,12 @@ export function fillJobs(s: GameState, now: number, news = true): void {
   }
 }
 
-export function newGame(opts: { cityName: string; startBalance: number; currency: string; now: number; seed?: number }): GameState {
+export function newGame(opts: { countryName: string; startBalance: number; currency: string; now: number; seed?: number }): GameState {
   const s: GameState = {
-    version: 1, cityName: opts.cityName, currency: opts.currency, createdAt: opts.now, startBalance: opts.startBalance,
+    version: 1, countryName: opts.countryName, currency: opts.currency, createdAt: opts.now, startBalance: opts.startBalance,
     trades: [], flows: [],
     tags: ['BB', 'OB', 'DZ', 'SZ'].map((name) => ({ id: name.toLowerCase(), name, hidden: false })),
-    pairs: ['XAUUSD'], checkins: {}, missStreak: 0,
+    pairs: ['XAUUSD'], checkins: {}, missStreak: 0, paperSeen: '',
     trust: 50, budget: 1200, pendingTax: 80, policies: [],
     tiles: Array.from({ length: MAP }, () => 'g'.repeat(22) + 'ww'),
     buildings: [], citizens: [], news: [], nextId: 1,
@@ -176,17 +176,23 @@ export function newGame(opts: { cityName: string; startBalance: number; currency
   }
   addBuilding(s, 'govhouse', 9, 12);
   addBuilding(s, 'vault', 12, 12);
+  addBuilding(s, 'ruin', 15, 12);
   for (const [x, y] of [[8, 10], [6, 10], [16, 10], [10, 8], [12, 8], [6, 7], [8, 7], [12, 16], [10, 16], [14, 16], [6, 12]] as const) addBuilding(s, 'house', x, y);
   const noodle = addBuilding(s, 'noodle', 12, 10);
   const shop = addBuilding(s, 'shop', 10, 10, null, 'ร้านชำ');
   addBuilding(s, 'mart', 14, 10);
   for (let i = 0; i < 20; i++) addCitizen(s, freeHome(s)?.id ?? null);
-  const [a, b] = s.citizens;
-  if (a && b) {
+  const gov = s.buildings.find((q) => q.kind === 'govhouse')!;
+  const [a, b, c, d, e] = s.citizens;
+  if (a && b && c && d && e) {
+    a.role = 'noodle'; b.role = 'gossip'; c.role = 'secretary'; d.role = 'boss'; e.role = 'reporter';
+    c.name = 'เลขาปราณี'; c.job = gov.id; c.traits = ['calm', 'hardworking'];
+    d.name = 'เสี่ยโต้ง'; d.money = 4000; d.traits = ['bold', 'spender'];
+    e.name = 'แจ๋ว นสพ.'; e.traits = ['bold', 'hardworking'];
     a.name = 'ป้าสมศรี'; a.job = noodle.id; noodle.owner = a.id; noodle.name = 'ก๋วยเตี๋ยวป้าสมศรี';
     b.name = 'ลุงหนวด'; b.job = shop.id; shop.owner = b.id; shop.name = 'ร้านชำลุงหนวด';
   }
   fillJobs(s, opts.now, false);
-  pushNews(s, opts.now, `${s.cityName}มีนายกคนใหม่ ชาวเมืองออกมารอดูฝีมือ`);
+  pushNews(s, opts.now, `${s.countryName}มีนายกคนใหม่ คนเก่าหอบเงินหนีไปแล้ว`);
   return s;
 }

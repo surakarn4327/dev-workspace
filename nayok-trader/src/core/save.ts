@@ -1,6 +1,6 @@
 import type { GameState } from './types.ts';
 
-const KEY = 'nayok-trader:save';
+export const SAVE_KEY = 'nayok-trader:save';
 const DB = 'nayok-trader';
 const STORE = 'images';
 
@@ -10,13 +10,13 @@ export function parseState(raw: unknown): GameState | null {
   const lists = [s.trades, s.flows, s.tags, s.pairs, s.policies, s.tiles, s.buildings, s.citizens, s.news];
   const numbers = [s.startBalance, s.trust, s.budget, s.pendingTax, s.nextId, s.seed, s.lastHour, s.createdAt, s.missStreak];
   if (s.version !== 1 || !lists.every(Array.isArray) || !numbers.every((n) => Number.isFinite(n))) return null;
-  if (typeof s.cityName !== 'string' || typeof s.currency !== 'string' || typeof s.checkins !== 'object' || !s.checkins) return null;
+  if (typeof s.countryName !== 'string' || typeof s.currency !== 'string' || typeof s.paperSeen !== 'string' || typeof s.checkins !== 'object' || !s.checkins) return null;
   return s as GameState;
 }
 
 /** 'broken' means something is saved but unreadable; it must not be overwritten silently. */
 export function loadState(): GameState | null | 'broken' {
-  const raw = localStorage.getItem(KEY);
+  const raw = localStorage.getItem(SAVE_KEY);
   if (raw === null) return null;
   try {
     return parseState(JSON.parse(raw)) ?? 'broken';
@@ -25,11 +25,11 @@ export function loadState(): GameState | null | 'broken' {
   }
 }
 
-export const rawSave = (): string => localStorage.getItem(KEY) ?? '';
+export const rawSave = (): string => localStorage.getItem(SAVE_KEY) ?? '';
 
 export function saveState(s: GameState): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(SAVE_KEY, JSON.stringify(s));
     return true;
   } catch {
     return false;

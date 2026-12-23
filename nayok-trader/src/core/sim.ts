@@ -8,7 +8,7 @@ import { HOUR, clamp, dayKey, pick, pushNews, rand } from './util.ts';
 const MAX_CATCH_UP = 24 * 60;
 const TAX_CAP_HOURS = 72;
 
-export const noodlePrice = (prosperity: number): number => Math.round(70 - 0.3 * prosperity);
+export const noodlePrice = (prosperity: number): number => Math.round(30 - 0.15 * prosperity);
 
 export const averageHappiness = (s: GameState): number =>
   s.citizens.length ? s.citizens.reduce((a, c) => a + c.happiness, 0) / s.citizens.length : 0;
@@ -107,10 +107,10 @@ function migration(s: GameState, at: number): void {
   const mood = averageHappiness(s);
   if (mood > 52 && s.citizens.length < 140 && rand(s) < (mood - 45) / 220) {
     const home = freeHome(s);
-    if (home) pushNews(s, at, `${addCitizen(s, home.id).name}ย้ายเข้ามาอยู่ใน${s.cityName}`);
+    if (home) pushNews(s, at, `${addCitizen(s, home.id).name}ย้ายเข้ามาอยู่ใน${s.countryName}`);
   }
   if (s.citizens.length > 8 && rand(s) < 0.1) {
-    const leaver = s.citizens.find((c) => c.happiness < 22);
+    const leaver = s.citizens.find((c) => c.happiness < 22 && !c.role);
     if (leaver) {
       s.citizens = s.citizens.filter((c) => c !== leaver);
       for (const b of s.buildings) if (b.owner === leaver.id) b.owner = null;
