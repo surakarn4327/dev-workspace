@@ -2,13 +2,16 @@
 from kit import *
 
 for k, h in dict(skinA='#b98058', skinB='#9a6440', skinC='#8a5636', hairb='#1d1714', hairg='#8d877c', eye='#120d0b', lip='#8a4334', tank='#d8d2c0', jean='#46566b', orange='#cf6a22', shirtb='#5f7f8f',
-                 apron='#b9473a', cream2='#e0d6bd', khaki='#b3a578', capb='#7a2f28', bag='#c9874a', shoe='#3b2b22', slip='#2f5f93', white2='#e6e0d0').items(): solid(k, h, .55 if k.startswith('skin') else .85)
+                 apron='#b9473a', cream2='#e0d6bd', khaki='#b3a578', capb='#7a2f28', bag='#c9874a', shoe='#3b2b22', noodle='#e3d6ae', slip='#2f5f93', white2='#e6e0d0').items(): solid(k, h, .55 if k.startswith('skin') else .85)
 for k in ('skinA', 'skinB', 'skinC'): MELT[k] = .0055
 solid('shade', '#14110f', .15)
 pattern('floral', '#6f5a8c', ('dots', (16, 13, 9), '#d9b24c', .3), ('dots', (23, 19, 9), '#d98a94', .24))
 pattern('batik', '#7b3b32', ('h', (1, 5, 1), '#caa04c', .18), ('dots', (12, 14, 9), '#d9c08a', .25))
 pattern('pakama', '#a8382f', ('v', (9, 1, 1), '#ddd2b4', .3), ('h', (1, 7, 1), '#ddd2b4', .3), ('v', (18, 1, 1), '#2f3f66', .2))
 
+def ring_(T, c, R_, r, mat, n=16):
+    P = [Vector(c) + Vector((R_ * math.cos(i * 6.28318 / n), R_ * math.sin(i * 6.28318 / n), 0)) for i in range(n + 1)]
+    for a, b in zip(P, P[1:]): tube(T @ a, T @ b, r, mat, 5)
 def head(T, c, skin, look=0, tilt=0, brow='hairb', smile=1):
     H = T @ Matrix.Translation(c) @ Matrix.Rotation(look, 4, 'Z') @ Matrix.Rotation(tilt, 4, 'X')
     ball(H, (0, 0, .02), (.122, .135, .15), skin, 22); ball(H, (0, .025, -.055), (.1, .1, .095), skin, 18)     # skull, jaw
@@ -44,7 +47,18 @@ def leg(T, hip, kn, an, skin, cloth=None, cut=1, r=.07, toe=(0, 1, 0), shoe='sho
         [tuple(range(8))[::-1], tuple(range(8, 16))] + [(i, (i + 1) % 8, 8 + (i + 1) % 8, 8 + i) for i in range(8)])
     for q in (-1, 1): loft(T, [sole + toe * .13 + up * .04, sole + toe * .075 + s * q * .035 + up * .045, sole + toe * .03 + s * q * .045 + up * .005], [(.008, .008)] * 3, shoe, 6, k=3)
 
-def somsri(T):
+def reach(sh, wr, pole, l1=.27, l2=.27):
+    """Elbow position for a hand target; pole is the direction the elbow points."""
+    sh, wr = Vector(sh), Vector(wr); d = wr - sh; L = min(d.length, l1 + l2 - .004); u = d.normalized(); a = (l1 * l1 - l2 * l2 + L * L) / (2 * L); p = Vector(pole); p = (p - u * p.dot(u)).normalized()
+    return sh + u * a + p * math.sqrt(max(0, l1 * l1 - a * a)), sh + u * L
+def ease(a, b, x): x = min(1, max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x)
+POT = (-.47, .47, 1.14)                                  # broth surface in Pa Somsri's frame
+def cook(p):
+    """Phase 0..1 of blanching noodles: (basket height above broth, look, tilt, sway)."""
+    up = ease(.36, .5, p) * (1 - ease(.84, .98, p)); dip = .045 * abs(math.sin(p / .36 * math.pi * 2)) if p < .36 else 0
+    shake = .05 * math.sin((p - .5) / .26 * math.pi * 6) if .5 < p < .76 else 0
+    away = ease(.5, .6, p) * (1 - ease(.8, .92, p)); return -.05 + dip + .33 * up + shake, .55 - .75 * away, -.3 + .26 * away, .02 * up
+def somsri(T, p=None):
     """Pa Somsri, noodle seller: round, permed hair, floral blouse, red apron, ladle in hand."""
     sk = 'skinA'
     for s in (-1, 1): leg(T, (s * .09, 0, .75), (s * .1, .02, .42), (s * .105, 0, .08), sk, r=.075, toe=(s * .25, 1, 0), shoe='slip')
@@ -55,16 +69,25 @@ def somsri(T):
     loft(T, [(0, .008, .915), (0, .008, .96)], [(.217, .197)] * 2, 'apron', 28, grow=.014, cap=False, k=2)
     loft(T, [(0, .01, .72), (0, .01, .86)], [(.24, .215), (.228, .205)], 'cream2', 8, arc=(62, 118), grow=.022, k=2)
     for s in (-1, 1): loft(T, [(s * .1, .145, 1.2), (s * .085, .1, 1.33), (s * .05, -.03, 1.39)], [(.013, .013)] * 3, 'apron', 6)
-    arm(T, (.168, -.01, 1.29), (.3, .06, 1.06), (.27, .29, 1.12), sk, 'floral', .6, fat=1.2); arm(T, (-.168, -.01, 1.29), (-.29, -.03, 1.05), (-.2, .15, .97), sk, 'floral', .6, fat=1.2)
-    tube(T3(T, (.255, .36, 1.0)), T3(T, (.235, .4, 1.42)), .011, 'steel', 8); ball(T, (.232, .425, 1.44), (.05, .05, .035), 'steel', 14)
-    loft(T, [(0, -.01, 1.36), (0, .005, 1.45)], [(.052, .052)] * 2, sk, 12); H = head(T, (0, .02, 1.55), sk, look=.1, smile=1.4)
+    if p is not None:
+        h, look, tilt, sway = cook(p); b = Vector(POT) + Vector((0, 0, h)); sh = Vector((-.168, -.01, 1.29)); el, wr = reach(sh, b + Vector((.17, -.12, .17)), (-.5, -.5, -1)); arm(T, sh, el, wr, sk, 'floral', .6, fat=1.2)
+        arm(T, (.168, -.01, 1.29), (.29, -.03, 1.05), (.2, .15, .97), sk, 'floral', .6, fat=1.2)
+        g = wr + (b - wr).normalized() * .05; tube(T @ (wr - (b - wr) * .25), T @ (b + Vector((.045, -.03, .04))), .012, 'woodl', 8)
+        for k in range(4): q = b + Vector((0, 0, .045 - k * .03)); rr = .07 - k * .011; ring_(T, q, rr, .005, 'steel')
+        for k in range(8): a = k * .785; tube(T @ (b + Vector((.07 * math.cos(a), .07 * math.sin(a), .045))), T @ (b + Vector((.03 * math.cos(a), .03 * math.sin(a), -.055))), .004, 'steel', 4)
+        q = random.Random(5); ball(T, b + Vector((0, 0, .015)), (.055, .055, .04), 'noodle', 12)
+        for k in range(12): a = q.uniform(0, 6.28); c = b + Vector((.045 * math.cos(a), .045 * math.sin(a), .035)); d = Vector((math.cos(a), math.sin(a), 0)); loft(T, [c, c + d * .03 + Vector((0, 0, .015)), c + d * .045 - Vector((0, 0, q.uniform(.04, .1)))], [(.006, .006)] * 3, 'noodle', 5, k=3)
+    else:
+        arm(T, (.168, -.01, 1.29), (.3, .06, 1.06), (.27, .29, 1.12), sk, 'floral', .6, fat=1.2); arm(T, (-.168, -.01, 1.29), (-.29, -.03, 1.05), (-.2, .15, .97), sk, 'floral', .6, fat=1.2)
+        tube(T3(T, (.255, .36, 1.0)), T3(T, (.235, .4, 1.42)), .011, 'steel', 8); ball(T, (.232, .425, 1.44), (.05, .05, .035), 'steel', 14); look, tilt = .1, 0
+    loft(T, [(0, -.01, 1.36), (0, .005, 1.45)], [(.052, .052)] * 2, sk, 12); H = head(T, (0, .02, 1.55), sk, look=look, tilt=tilt, smile=1.4)
     q = random.Random(3)                                                                      # short perm
     for i in range(120):
         a = q.uniform(0, 6.283); z = q.uniform(-.35, 1); r = math.sqrt(max(0, 1 - z * z)); x, y = r * math.cos(a), r * math.sin(a)
         if y > .35 and z < .5: continue
         ball(H, (x * .135, y * .14 - .012, z * .15 + .045), (.037,) * 3, 'hairb', 8)
     for s in (-1, 1): ball(H, (s * .132, .008, -.05), (.012,) * 3, 'yell', 8)
-def nuat(T):
+def nuat(T, look=-.35, tilt=0, sip=0, blink=0):
     """Lung Nuat, the gossip: bald, big moustache, belly, tank top and pakama, iced coffee in a bag. Sits on a stool (seat .45)."""
     sk = 'skinC'
     for s in (-1, 1): leg(T, (s * .1, .02, .53), (s * .19, .42, .53), (s * .19, .4, .08), sk, r=.072, toe=(s * .35, 1, 0), shoe='shoe')
@@ -72,9 +95,10 @@ def nuat(T):
     W = [(0, -.02, .52), (0, .01, .66), (0, .025, .8), (0, -.01, .95), (0, -.035, 1.06), (0, -.04, 1.12)]; Q = [(.2, .16), (.225, .215), (.215, .205), (.2, .145), (.15, .1), (.07, .06)]
     loft(T, W, Q, sk, 28); loft(T, W[:4], Q[:4], 'tank', 28, grow=.009, cap=False)
     for s in (-1, 1): loft(T, [(s * .1, .115, .93), (s * .1, .05, 1.07), (s * .1, -.06, 1.085), (s * .1, -.15, .95)], [(.03, .012)] * 4, 'tank', 10)
-    arm(T, (.175, -.03, 1.01), (.29, .07, .79), (.17, .3, .86), sk, fat=1.08); arm(T, (-.175, -.03, 1.01), (-.31, .1, .8), (-.21, .34, .64), sk, fat=1.08)
-    loft(T, [(.14, .4, .87), (.14, .4, .78), (.14, .4, .7), (.14, .4, .66)], [(.012, .012), (.04, .03), (.052, .042), (.035, .03)], 'bag', 14); tube(T3(T, (.14, .4, .8)), T3(T, (.12, .37, .99)), .007, 'redp', 6)
-    loft(T, [(0, -.04, 1.09), (0, -.02, 1.17)], [(.056, .056)] * 2, sk, 12); H = head(T, (0, 0, 1.27), sk, look=-.35, brow='hairg', smile=.4)
+    o = Vector((-.115 * sip, -.13 * sip, .215 * sip)); sh = Vector((.175, -.03, 1.01)); el, wr = reach(sh, Vector((.17, .3, .86)) + o, (.8, -.1, -.7), .25, .25); arm(T, sh, el, wr, sk, fat=1.08); arm(T, (-.175, -.03, 1.01), (-.31, .1, .8), (-.21, .34, .64), sk, fat=1.08)
+    B = T @ Matrix.Translation(o); loft(B, [(.14, .4, .87), (.14, .4, .78), (.14, .4, .7), (.14, .4, .66)], [(.012, .012), (.04, .03), (.052, .042), (.035, .03)], 'bag', 14); tube(T3(B, (.14, .4, .8)), T3(B, (.12, .37, .99)), .007, 'redp', 6)
+    loft(T, [(0, -.04, 1.09), (0, -.02, 1.17)], [(.056, .056)] * 2, sk, 12); H = head(T, (0, 0, 1.27), sk, look=look, tilt=tilt, brow='hairg', smile=.4)
+    if blink: [ball(H, (s * .05, .122, .033), (.028, .016, .019), sk, 10) for s in (-1, 1)]
     for s in (-1, 1):
         loft(H, [(0, .152, -.03), (s * .04, .148, -.036), (s * .085, .118, -.045), (s * .115, .1, -.02)], [(.014, .014), (.02, .018), (.014, .014), (.004, .004)], 'hairg', 10)
         for i in range(7): a = math.radians(200 + i * 12) if s < 0 else math.radians(340 - i * 12); ball(H, (.118 * math.cos(a), .128 * math.sin(a) - .005, .0 + .012 * (i % 2)), (.03, .03, .05), 'hairg', 8)
