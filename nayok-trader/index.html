@@ -2,12 +2,17 @@
 <html lang="th">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>นายกเทรดเดอร์</title>
+    <meta name="claude:search" content="เกมมุมถนนเมืองไทยยุค 90 มองจากด้านบน เลื่อนดูและซูมได้ แตะแม่ค้าก๋วยเตี๋ยว ลุงหน้าร้าน วินมอเตอร์ไซค์ ตุ๊กตุ๊ก และหมาซอยเพื่อคุยในฐานะนายก An isometric 1990s Thai street corner to pan, zoom and chat with, like a small city game." />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
   </head>
   <body>
-    <canvas id="city"></canvas>
-    <div id="ui"></div>
+    <canvas id="street" tabindex="0" aria-label="มุมถนน ใช้ปุ่มลูกศรเลื่อน ปุ่ม + และ - ซูม"></canvas>
+    <h1>นายกเทรดเดอร์</h1>
+    <nav aria-label="คุยกับชาวเมือง"></nav>
+    <p id="hint">ลากเพื่อเดินดู แตะคนเพื่อคุย</p>
+    <section id="bubble" aria-live="polite" hidden></section>
+    <div id="loading"><p>กำลังเปิดร้าน</p><progress max="1" value="0"></progress></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

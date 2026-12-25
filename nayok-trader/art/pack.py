@@ -1,0 +1,17 @@
+"""Pack rendered frames into web sheets: public/art/*.webp + src/street/art.json. Run post.py on every frame first."""
+import json, os, sys
+import numpy as np
+from PIL import Image
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from nuat_track import POSES
+D = os.path.join(os.environ['ART_OUT'], ''); ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT = ROOT + '/public/art/'
+meta = {'ppu': 150, 'sheets': {}, 'nuatPoses': [[round(a, 2) for a in p[:3]] + [p[3]] for p in POSES]}
+bg = Image.open(D + 'scene.png').convert('RGB'); bg.save(OUT + 'scene.webp', quality=88, method=6); meta['scene'] = {'w': bg.width, 'h': bg.height}
+for name, n in dict(win=24, win_back=24, win_stand=1, stall=30, nuat=len(POSES), tuk_blue=10, tuk_green=10).items():
+    fr = [Image.open(f'{D}{name}-{i:02d}.png').convert('RGBA') for i in range(n)]
+    a = np.max([np.asarray(f)[..., 3] for f in fr], 0) > 2; ys, xs = np.where(a); x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1; w, h = int(x1 - x0), int(y1 - y0)
+    cols = min(n, max(1, 3600 // (w + 2))); sheet = Image.new('RGBA', (cols * (w + 2), -(-n // cols) * (h + 2)))
+    for i, f in enumerate(fr): sheet.paste(f.crop((x0, y0, x1, y1)), (i % cols * (w + 2) + 1, i // cols * (h + 2) + 1))
+    sheet.save(OUT + name + '.webp', quality=88, method=6, alpha_quality=95)
+    meta['sheets'][name] = dict(n=n, cols=cols, w=w, h=h, ox=int(x0) - fr[0].width / 2, oy=int(y0) - fr[0].height / 2)
+json.dump(meta, open(ROOT + '/src/street/art.json', 'w'), indent=1); print(meta['scene'], {k: (v['w'], v['h'], v['cols']) for k, v in meta['sheets'].items()})

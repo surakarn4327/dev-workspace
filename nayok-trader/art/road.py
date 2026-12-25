@@ -38,8 +38,8 @@ def drain(x, y):
     box(I, x - .4, x + .4, y - .32, y, Z - .05, Z + .006, 'inside'); box(I, x - .45, x + .45, y - .37, y - .32, Z, Z + .02, 'concd')
     for i in range(12): box(I, x - .4 + i * .068, x - .37 + i * .068, y - .32, y, Z, Z + .018, 'iron')
 def road():
-    box(I, -22, 60, -9.6, -4.4, -.4, Z, 'road'); box(I, -22, 60, -40, -14.5, -.4, Z, 'road'); box(I, -9.6, -4.4, -40, 60, -.4, Z, 'road'); 
-    box(I, -4.2, 60, -14.5, -9.8, -.25, 0, 'walk')                                                # opposite pavement
+    box(I, -22, 60, -9.6, -4.4, -.4, Z, 'road'); box(I, -9.6, -4.4, -40, -9.6, -.4, Z, 'road'); box(I, -9.6, -4.4, -4.4, 60, -.4, Z, 'road'); 
+    box(I, -4.2, 60, -40, -9.8, -.25, 0, 'walk')                                                # opposite pavement
     for i in range(64):                                                                           # red and white no-parking kerbs
         k = 'kerbr' if i % 2 else 'kerbw'; box(I, -4.4 + i, -3.4 + i, -4.4, -4.2, Z, .02, k if i < 8 else 'conc'); box(I, -4.4 + i, -3.4 + i, -9.8, -9.6, Z, .02, k)
         box(I, -4.4, -4.2, -4.2 + i, -3.2 + i, Z, .02, k if i < 5 else 'conc')

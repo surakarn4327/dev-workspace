@@ -79,7 +79,7 @@ s=N('walk'); br=s.n('TexBrick'); s.l(s.pos((1,1,1)),br.inputs['Vector']); br.off
 for i,h in((1,'#a59d8a'),(2,'#978f7d'),(3,'#6f6859')): br.inputs[i].default_value=rgb(h)
 br.inputs['Scale'].default_value=1; br.inputs['Mortar Size'].default_value=.018; br.inputs['Brick Width'].default_value=.6; br.inputs['Row Height'].default_value=.6
 a=s.mix(s.mul(s.noise((.55,.55,.55),.42,.66,9),.75),br.outputs[0],rgb('#544d40')); M['walk']=s.done(s.mix(s.mul(s.ao(.5,.4,.95),.6),a,rgb('#2f2a22')),.92)
-for k in('corner','med','video','tape','noodle','vert','pawn','poster','taxi','plate','slogan'): M['s_'+k]=sign(k)
+for k in('corner','med','video','tape','noodle','vert','pawn','poster','taxi','plate','slogan','salon','repair','chicken','dentist','tailor','lotto','books'): M['s_'+k]=sign(k)
 # ---------- mesh batching ----------
 G={}
 def add(mat,vs,fs,uv=None):
@@ -219,7 +219,7 @@ def render(name,target,span,width=1300,samples=24,aspect=.74):
     emit(); stage(target,span,width,int(width*aspect)); shoot(name,samples)
 def sprite(name,build,frames,span,width,height,lift=.8,samples=16):
     """Transparent frames with their ground shadow. The world origin sits `lift` metres below the image centre."""
-    sc.render.film_transparent=True; stage((0,0,lift),span,width,height)
+    k=int(os.environ.get('ART_PPU','100'))/100; sc.render.film_transparent=True; stage((0,0,lift),span,round(width*k),round(height*k))
     for i in frames:
         clear(); build(i); emit(); me=bpy.data.meshes.new('catcher'); me.from_pydata([(-9,-9,0),(9,-9,0),(9,9,0),(-9,9,0)],[],[(0,1,2,3)]); o=bpy.data.objects.new('catcher',me); o.is_shadow_catcher=True; sc.collection.objects.link(o)
         shoot(f'{name}-{i:02d}',samples,8)
