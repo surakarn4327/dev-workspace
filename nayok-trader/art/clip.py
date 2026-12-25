@@ -26,13 +26,13 @@ WALK = 2 * .29 / .6 * 1.12 / 24; DRIVE = .25 * 1.25664 * 3 / 5        # metres p
 jit = [(R.uniform(-1, 1), R.uniform(.7, 1.3)) for _ in range(400)]
 ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', D + 'clip.mp4'], stdin=subprocess.PIPE)
 def smoke(im, f, pos, back):
-    for e in range(max(0, f - 34), f + 1, 2):
+    for e in range(max(0, (f - 33) // 2 * 2), f + 1, 2):
         age = (f - e) / 34; j = jit[e]; x, y = px(pos(e) + back, (YB if back > 0 else YG) + .35, .1 + age * .9)
         puff(im, x + j[0] * 14 * age, y, (5 + 24 * age) * j[1], .30 * (1 - age) ** 1.4)
 def steam(im, f):
-    for e in range(f - 44, f + 1, 2):
+    for e in range((f - 43) // 2 * 2, f + 1, 2):
         age = (f - e) / 44; j = jit[e % 400]; lifted = 14 < (e // 2) % 30 < 26; x, y = px(9.61 + .06 * j[0], -2.957, 1.36 + .95 * age)
-        puff(im, x + 9 * math.sin(e * .7 + age * 3) * age - 16 * age * age, y, (6 + 20 * age) * j[1], (.34 if lifted else .2) * (1 - age) ** 1.2 * min(1, age * 8), (.86, .85, .82))
+        puff(im, x + 9 * math.sin(e * .7 + age * 3) * age - 16 * age * age, y, (6 + 20 * age) * j[1], (.62 if lifted else .4) * (1 - age) ** 1.2 * min(1, age * 8), (.93, .92, .89))
 YB, YG = -8.2, -5.7
 for f in range(FPS * SECS):
     im = bg.copy(); x, y = px(10.0, -2.95, 1.3); paste(im, cart[f // 2 % 30], x, y); steam(im, f); x, y = px(1.9, -2.5, .7); paste(im, nuat[TRACK[f // 2 % len(TRACK)]], x, y)
