@@ -79,7 +79,7 @@ s=N('walk'); br=s.n('TexBrick'); s.l(s.pos((1,1,1)),br.inputs['Vector']); br.off
 for i,h in((1,'#a59d8a'),(2,'#978f7d'),(3,'#6f6859')): br.inputs[i].default_value=rgb(h)
 br.inputs['Scale'].default_value=1; br.inputs['Mortar Size'].default_value=.018; br.inputs['Brick Width'].default_value=.6; br.inputs['Row Height'].default_value=.6
 a=s.mix(s.mul(s.noise((.55,.55,.55),.42,.66,9),.75),br.outputs[0],rgb('#544d40')); M['walk']=s.done(s.mix(s.mul(s.ao(.5,.4,.95),.6),a,rgb('#2f2a22')),.92)
-for k in('corner','med','video','tape','noodle','vert','pawn','poster'): M['s_'+k]=sign(k)
+for k in('corner','med','video','tape','noodle','vert','pawn','poster','taxi','plate','slogan'): M['s_'+k]=sign(k)
 # ---------- mesh batching ----------
 G={}
 def add(mat,vs,fs,uv=None):
@@ -165,24 +165,13 @@ def plant(p,s=1,pot='clay'):
         W=[.2*w,w,w*.8,.02*w]; m=R.choice(['leaf','leaf2'])
         for j in range(3): add(m,[P[j]-x*W[j],P[j]+x*W[j],P[j+1]+x*W[j+1],P[j+1]-x*W[j+1]],[(0,1,2,3)])
 # ---------- street props ----------
-def stool(x,y,m='redp'):
-    p=Vector((x,y,0)); tube(p+Vector((0,0,.4)),p+Vector((0,0,.45)),.17,m,10)
+def stool(x,y,m='redp',z=0):
+    p=Vector((x,y,z)); tube(p+Vector((0,0,.4)),p+Vector((0,0,.45)),.17,m,10)
     for a in range(4): t=a*math.pi/2+.78; tube(p+Vector((.2*math.cos(t),.2*math.sin(t),0)),p+Vector((.13*math.cos(t),.13*math.sin(t),.4)),.02,m,5)
 def table(x,y):
     p=Vector((x,y,0)); tube(p+Vector((0,0,.72)),p+Vector((0,0,.76)),.42,'steel',18); tube(p,p+Vector((0,0,.72)),.035,'iron',6)
     for i in range(3): q=p+Vector((R.uniform(-.2,.2),R.uniform(-.2,.2),.76)); tube(q,q+Vector((0,0,.12)),.04,R.choice(['redp','yell','skinny']),7)
     for t in(.3,1.9,3.4,5.0): stool(x+.68*math.cos(t),y+.68*math.sin(t),R.choice(['redp','redp','bluep']))
-def bike(x,y,ang,col):
-    T=Matrix.Translation((x,y,0))@Matrix.Rotation(ang,4,'Z'); q=lambda a,b,c:T@Vector((a,b,c))
-    for a in(-.6,.6):
-        for i in range(18):
-            t,u=i*math.pi/9,(i+1)*math.pi/9; tube(q(a+.25*math.cos(t),0,.28+.25*math.sin(t)),q(a+.25*math.cos(u),0,.28+.25*math.sin(u)),.05,'tyre',7)
-        tube(q(a,-.04,.28),q(a,.04,.28),.13,'steel',10)
-        for i in range(5): t=i*math.pi/5; tube(q(a+.22*math.cos(t),0,.28+.22*math.sin(t)),q(a-.22*math.cos(t),0,.28-.22*math.sin(t)),.01,'steel',4)
-    tube(q(.6,.07,.28),q(.38,.05,.95),.03,'steel',6); tube(q(.6,-.07,.28),q(.38,-.05,.95),.03,'steel',6); tube(q(.36,-.33,1.05),q(.36,.33,1.05),.02,'iron',6)
-    v=lambda w,pts,m:add(m,[q(a,-w,c) for a,c in pts]+[q(a,w,c) for a,c in pts],[tuple(range(len(pts)))[::-1],tuple(range(len(pts),2*len(pts)))]+[(i,(i+1)%len(pts),len(pts)+(i+1)%len(pts),len(pts)+i) for i in range(len(pts))])
-    v(.11,[(.42,.98),(.5,.6),(.3,.36),(-.1,.36),(-.75,.55),(-.85,.66),(-.4,.66),(.05,.52),(.28,.95)],col); v(.12,[(-.02,.66),(-.05,.74),(-.45,.8),(-.8,.8),(-.82,.7),(-.4,.67)],'tyre'); v(.09,[(.85,.45),(.62,.58),(.4,.5),(.6,.54)],col)
-    tube(q(.44,0,.92),q(.55,0,.9),.09,'skinny',10); tube(q(-.2,.14,.3),q(-.85,.16,.36),.04,'steel',8); box(T,-.12,.15,-.09,.09,.22,.45,'iron')
 def crate(x,y,z,m): 
     box(I,x,x+.55,y,y+.4,z,z+.06,m)
     for i in range(3): 
@@ -217,3 +206,51 @@ def render(name,target,span,width=1300,samples=24,aspect=.74):
     sc.render.filepath=OUT+name+'-beauty.png'; bpy.ops.render.render(write_still=True)
     s=N('norm'); s.t.nodes.remove(s.b); g=s.n('NewGeometry'); v=s.n('VectorMath',operation='MULTIPLY_ADD'); v.inputs[1].default_value=(.5,.5,.5); v.inputs[2].default_value=(.5,.5,.5); s.l(g.outputs['Normal'],v.inputs[0]); e=s.n('Emission'); s.l(v.outputs[0],e.inputs[0]); out=next(n for n in s.t.nodes if n.type=='OUTPUT_MATERIAL'); s.l(e.outputs[0],out.inputs[0])
     sc.view_layers[0].material_override=s.m; sc.cycles.samples=16; sc.cycles.use_denoising=False; sc.view_settings.view_transform='Raw'; sc.view_settings.exposure=0; sc.render.filepath=OUT+name+'-norm.png'; bpy.ops.render.render(write_still=True)
+# ---------- cloth, smooth sweeps ----------
+def pattern(name, base, *layers, rough=.9):
+    """Cloth with a UV-space pattern so it moves with the body. layers: (kind, scale, colour, threshold)."""
+    s = N(name); a = rgb(base); uv = s.n('UVMap')
+    for kind, sc, col, th in layers:
+        m = s.n('VectorMath', operation='MULTIPLY'); m.inputs[1].default_value = sc; s.l(uv.outputs[0], m.inputs[0])
+        if kind == 'dots':
+            q = s.n('TexVoronoi'); q.inputs['Scale'].default_value = 1; s.l(m.outputs[0], q.inputs['Vector'])
+            f = s.n('Math', operation='LESS_THAN'); s.l(q.outputs['Distance'], f.inputs[0]); f.inputs[1].default_value = th; f = f.outputs[0]
+        else:
+            x = s.n('SeparateXYZ'); s.l(m.outputs[0], x.inputs[0]); fr = s.n('Math', operation='FRACT'); s.l(x.outputs[0 if kind == 'v' else 1], fr.inputs[0])
+            f = s.n('Math', operation='LESS_THAN'); s.l(fr.outputs[0], f.inputs[0]); f.inputs[1].default_value = th; f = s.mul(f.outputs[0], .75)
+        a = s.mix(f, a, rgb(col))
+    if rough > .6: a = s.mix(s.mul(s.noise((5, 5, 3), .4, .75, 5), .3), a, rgb('#5a4c3c'))      # washed and worn
+    a = s.mix(s.mul(s.ao(.12, .3, .95), .55), a, rgb('#2a211a'))
+    M[name] = s.done(a, rough, 0, s.noise((16, 16, 5), .25, .75, 2) if rough > .6 else None, .9); SMOOTH.add(name)
+def solid(name, h, rough=.85): pattern(name, h, rough=rough)
+def curve(P, k=5):
+    P = [Vector(p) for p in P]; o = []
+    for i in range(len(P) - 1):
+        a, b, c, d = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, len(P) - 1)]
+        for j in range(k):
+            t = j / k; o.append(.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return o + [P[-1]]
+def loft(T, pts, rad, mat, n=18, arc=None, cap=True, ref=(1, 0, 0), k=5, grow=0, ripple=0):
+    """Smooth elliptical sweep. rad: (side, depth) per point. arc=(from, to) degrees gives an open shell, 90 = front."""
+    P = curve(pts, k); Q = curve([(a, b, 0) for a, b in rad], k); v = []; uvs = []; L = 0; A = arc or (0, 360); m = n + 1
+    for i, p in enumerate(P):
+        t = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized(); x = Vector(ref); x = (x - t * x.dot(t))
+        if x.length < .2: x = Vector((0, 1, 0)); x = x - t * x.dot(t)
+        x.normalize(); y = t.cross(x); y = y if (y.y > 0 or abs(t.z) < .3) else -y; L += (p - P[i - 1]).length if i else 0
+        for j in range(m):
+            a = math.radians(A[0] + (A[1] - A[0]) * j / n); r = 1 + ripple * math.sin(a * 9) * i / len(P)
+            v.append(T @ (p + x * math.cos(a) * (Q[i].x + grow) * r + y * math.sin(a) * (Q[i].y + grow) * r)); uvs.append((a / 6.2832, L))
+    g = G.setdefault(mat, ([], [], [])); o = len(g[0]); g[0].extend(v)
+    def face(ix): g[1].append([o + q for q in ix]); g[2].append([uvs[q] for q in ix])
+    for i in range(len(P) - 1):
+        for j in range(n): face((i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j))
+    if cap and not arc:
+        face(tuple(range(n))[::-1]); face(tuple((len(P) - 1) * m + j for j in range(n)))
+def ball(T, c, r, mat, n=16, rot=None, cut=None):
+    """Ellipsoid. cut: keep only points above this local height (-1..1)."""
+    c = Vector(c); lo = -1 if cut is None else cut; k = n // 2; E = rot or Matrix.Identity(3); v = []
+    for i in range(k + 1):
+        ph = math.asin(lo) + (math.pi / 2 - math.asin(lo)) * i / k
+        for j in range(n):
+            a = 6.28318 * j / n; v.append(T @ (c + E @ Vector((r[0] * math.cos(ph) * math.cos(a), r[1] * math.cos(ph) * math.sin(a), r[2] * math.sin(ph)))))
+    add(mat, v, [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(k) for j in range(n)])

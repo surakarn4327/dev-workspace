@@ -1,22 +1,6 @@
 """People. Local frame: x = right, y = forward, z = up, origin between the feet."""
 from kit import *
 
-def pattern(name, base, *layers, rough=.9):
-    """Cloth with a UV-space pattern so it moves with the body. layers: (kind, scale, colour, threshold)."""
-    s = N(name); a = rgb(base); uv = s.n('UVMap')
-    for kind, sc, col, th in layers:
-        m = s.n('VectorMath', operation='MULTIPLY'); m.inputs[1].default_value = sc; s.l(uv.outputs[0], m.inputs[0])
-        if kind == 'dots':
-            q = s.n('TexVoronoi'); q.inputs['Scale'].default_value = 1; s.l(m.outputs[0], q.inputs['Vector'])
-            f = s.n('Math', operation='LESS_THAN'); s.l(q.outputs['Distance'], f.inputs[0]); f.inputs[1].default_value = th; f = f.outputs[0]
-        else:
-            x = s.n('SeparateXYZ'); s.l(m.outputs[0], x.inputs[0]); fr = s.n('Math', operation='FRACT'); s.l(x.outputs[0 if kind == 'v' else 1], fr.inputs[0])
-            f = s.n('Math', operation='LESS_THAN'); s.l(fr.outputs[0], f.inputs[0]); f.inputs[1].default_value = th; f = s.mul(f.outputs[0], .75)
-        a = s.mix(f, a, rgb(col))
-    if rough > .6: a = s.mix(s.mul(s.noise((5, 5, 3), .4, .75, 5), .3), a, rgb('#5a4c3c'))      # washed and worn
-    a = s.mix(s.mul(s.ao(.12, .3, .95), .55), a, rgb('#2a211a'))
-    M[name] = s.done(a, rough, 0, s.noise((16, 16, 5), .25, .75, 2) if rough > .6 else None, .9); SMOOTH.add(name)
-def solid(name, h, rough=.85): pattern(name, h, rough=rough)
 for k, h in dict(skinA='#b98058', skinB='#9a6440', skinC='#8a5636', hairb='#1d1714', hairg='#8d877c', eye='#120d0b', lip='#8a4334', tank='#d8d2c0', jean='#46566b', orange='#cf6a22', shirtb='#5f7f8f',
                  apron='#b9473a', cream2='#e0d6bd', bag='#c9874a', shoe='#3b2b22', slip='#2f5f93', white2='#e6e0d0').items(): solid(k, h, .55 if k.startswith('skin') else .85)
 for k in ('skinA', 'skinB', 'skinC'): MELT[k] = .0055
@@ -24,38 +8,6 @@ solid('shade', '#14110f', .15)
 pattern('floral', '#6f5a8c', ('dots', (16, 13, 9), '#d9b24c', .3), ('dots', (23, 19, 9), '#d98a94', .24))
 pattern('batik', '#7b3b32', ('h', (1, 5, 1), '#caa04c', .18), ('dots', (12, 14, 9), '#d9c08a', .25))
 pattern('pakama', '#a8382f', ('v', (9, 1, 1), '#ddd2b4', .3), ('h', (1, 7, 1), '#ddd2b4', .3), ('v', (18, 1, 1), '#2f3f66', .2))
-
-def curve(P, k=5):
-    P = [Vector(p) for p in P]; o = []
-    for i in range(len(P) - 1):
-        a, b, c, d = P[max(i - 1, 0)], P[i], P[i + 1], P[min(i + 2, len(P) - 1)]
-        for j in range(k):
-            t = j / k; o.append(.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
-    return o + [P[-1]]
-def loft(T, pts, rad, mat, n=18, arc=None, cap=True, ref=(1, 0, 0), k=5, grow=0, ripple=0):
-    """Smooth elliptical sweep. rad: (side, depth) per point. arc=(from, to) degrees gives an open shell, 90 = front."""
-    P = curve(pts, k); Q = curve([(a, b, 0) for a, b in rad], k); v = []; uvs = []; L = 0; A = arc or (0, 360); m = n + 1
-    for i, p in enumerate(P):
-        t = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized(); x = Vector(ref); x = (x - t * x.dot(t))
-        if x.length < .2: x = Vector((0, 1, 0)); x = x - t * x.dot(t)
-        x.normalize(); y = t.cross(x); y = y if (y.y > 0 or abs(t.z) < .3) else -y; L += (p - P[i - 1]).length if i else 0
-        for j in range(m):
-            a = math.radians(A[0] + (A[1] - A[0]) * j / n); r = 1 + ripple * math.sin(a * 9) * i / len(P)
-            v.append(T @ (p + x * math.cos(a) * (Q[i].x + grow) * r + y * math.sin(a) * (Q[i].y + grow) * r)); uvs.append((a / 6.2832, L))
-    g = G.setdefault(mat, ([], [], [])); o = len(g[0]); g[0].extend(v)
-    def face(ix): g[1].append([o + q for q in ix]); g[2].append([uvs[q] for q in ix])
-    for i in range(len(P) - 1):
-        for j in range(n): face((i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j))
-    if cap and not arc:
-        face(tuple(range(n))[::-1]); face(tuple((len(P) - 1) * m + j for j in range(n)))
-def ball(T, c, r, mat, n=16, rot=None, cut=None):
-    """Ellipsoid. cut: keep only points above this local height (-1..1)."""
-    c = Vector(c); lo = -1 if cut is None else cut; k = n // 2; E = rot or Matrix.Identity(3); v = []
-    for i in range(k + 1):
-        ph = math.asin(lo) + (math.pi / 2 - math.asin(lo)) * i / k
-        for j in range(n):
-            a = 6.28318 * j / n; v.append(T @ (c + E @ Vector((r[0] * math.cos(ph) * math.cos(a), r[1] * math.cos(ph) * math.sin(a), r[2] * math.sin(ph)))))
-    add(mat, v, [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j) for i in range(k) for j in range(n)])
 
 def head(T, c, skin, look=0, tilt=0, brow='hairb', smile=1):
     H = T @ Matrix.Translation(c) @ Matrix.Rotation(look, 4, 'Z') @ Matrix.Rotation(tilt, 4, 'X')

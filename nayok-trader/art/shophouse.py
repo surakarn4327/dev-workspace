@@ -1,5 +1,6 @@
 """Approved prototype 01: corner shophouse row."""
 from kit import *
+from vehicles import bike
 # ---------- one shop bay ----------
 F0,FH=3.7,3.05
 def bay(T,u,w,wall,floors,o,flip):
@@ -108,8 +109,8 @@ box(I,-4.2,18,-4.2,.2,-.18,0,'walk'); box(I,-4.2,.2,.2,14,-.18,0,'walk'); box(I,
 box(I,-4.4,18,-4.4,-4.2,-.2,.02,'conc'); box(I,-4.4,-4.2,-4.2,14,-.2,.02,'conc'); box(I,-22,40,-22,-4.4,-.4,-.2,'asphalt'); box(I,-22,-4.4,-4.4,40,-.4,-.2,'asphalt'); box(I,18,40,-4.4,40,-.25,-.02,'walk'); box(I,-4.4,40,14,40,-.25,-.02,'walk')
 for i in range(6): box(I,-3+i*3.4,-1.4+i*3.4,-7,-6.85,-.2,-.194,'skinny'); box(I,-7,-6.85,-3+i*3.4,-1.4+i*3.4,-.2,-.194,'skinny')
 table(12.6,-2.5); table(14.4,-2.9)
-for i,(x,c) in enumerate(((4.3,'redp'),(5.1,'bluep'),(5.9,'iron'))): bike(x,-3.2,1.75+.1*i,c)
-bike(-3.1,5.2,.15,'redp'); bike(-3.1,6.0,.05,'leaf')
+for i,(x,c) in enumerate(((4.3,'v_red'),(5.1,'v_blue'),(5.9,'v_black'))): bike(x,-3.1,-1.35-.06*i,c)
+bike(-3.1,5.2,3.3,'v_red'); bike(-3.1,6.1,3.2,'v_green',True)
 for x,y,z,m in((8.1,-1.3,0,'redp'),(8.1,-1.3,.33,'yell'),(8.75,-1.35,0,'bluep'),(9.4,-1.2,0,'yell'),(-1.5,4.0,0,'redp'),(-1.5,4.0,.33,'redp'),(-1.55,4.55,0,'bluep')): crate(x,y,z,m)
 for x,y,s in((3.6,-1.3,1.3),(7.3,-1.2,1.2),(-1.2,3.4,1.3),(-1.3,7.2,1.2),(-1.2,10.9,1.5),(11.1,-1.3,1.2),(15,-1.0,1.4)): plant((x,y,0),s)
 for x,y in((10.2,-1.2),(10.6,-1.15)): tube((x,y,0),(x,y,.75),.17,'leaf',14); tube((x,y,.75),(x,y,.9),.17,'leaf',14,.06)
