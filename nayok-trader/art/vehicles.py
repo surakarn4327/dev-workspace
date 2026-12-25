@@ -1,5 +1,6 @@
 """Vehicles. Local frame: x = right, y = forward, z = up, origin on the ground."""
 from kit import *
+from people import driver
 
 def gloss(name, h, rough=.28, metal=0, dirt=.45):
     """Painted metal: road dust low down, small chips, soft reflections."""
@@ -11,7 +12,7 @@ def gloss(name, h, rough=.28, metal=0, dirt=.45):
 for k, h in dict(v_red='#a02a20', v_blue='#24508a', v_black='#25262a', v_green='#2d6a4c', v_yellow='#d0a02c', v_cream='#ddd3b8').items(): gloss(k, h)
 gloss('chrome', '#b9b9b4', .22, .85); gloss('alloy', '#8c8a84', .45, .6); gloss('rubber', '#1c1b1a', .85); gloss('vinyl', '#26211f', .5); gloss('vinylr', '#8f2a22', .45)
 gloss('lens', '#e8e4d2', .1, 0, .2); gloss('amber', '#d9781c', .2, 0, .2); gloss('lampr', '#b01d15', .2, 0, .2); gloss('petal', '#e8e2cf', .8, 0, .2); gloss('petal2', '#d8a526', .8, 0, .2)
-s = N('pane'); M['pane'] = s.done(rgb('#a9c0bd'), .08); s.b.inputs['Alpha'].default_value = .22
+s = N('pane'); M['pane'] = s.done(rgb('#a9c0bd'), .08); s.b.inputs['Alpha'].default_value = .1
 
 def ring(T, c, R_, r, mat, n=36, m=10, a0=0, a1=360, wide=1):
     """Torus (or arc) around the x axis; wide stretches the section sideways."""
@@ -70,10 +71,13 @@ def bike(x, y, ang, col='v_red', basket=False, shield='v_cream'):
 def slab(T, prof, x0, x1, mat):
     """Extrude a (y, z) side profile across x."""
     n = len(prof); add(mat, [T @ Vector((x, a, b)) for x in (x0, x1) for a, b in prof], [tuple(range(n)), tuple(range(n, 2 * n))[::-1]] + [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)])
-def tuktuk(T, col='body_b', trim='v_yellow', roof='roof_r'):
+def tuktuk(T, col='body_b', trim='v_yellow', roof='roof_r', roll=0):
     """Bangkok tuk-tuk: single headlight, chrome rails, red bench, vinyl roof, TAXI lamp."""
-    W = .62
-    wheel(T, (0, 1.22, .25), .25, .055, 0); wheel(T, (-.52, -.82, .25), .25, .06, 0); wheel(T, (.52, -.82, .25), .25, .06, 0)
+    W = .62; driver(T @ Matrix.Translation((0, .1, 0)))
+    for c, r in (((0, 1.22, .25), .055), ((-.52, -.82, .25), .06), ((.52, -.82, .25), .06)):
+        wheel(T, c, .25, r, 0)
+        for i in range(5):
+            a = roll + i * 1.2566; d = Vector((0, .1 * math.cos(a), .1 * math.sin(a))); tube(T @ (Vector(c) + d - Vector((.052, 0, 0))), T @ (Vector(c) + d + Vector((.052, 0, 0))), .024, 'rubber', 8)
     ring(T, (0, 1.22, .25), .31, .015, 'smooth_' + col, 18, 8, 15, 175, 6.5)
     slab(T, [(-1.28, .3), (.92, .3), (.98, .36), (.98, .4), (-1.28, .4)], -W, W, 'vinyl2')
     # nose: rounded shell with a chrome band
@@ -97,15 +101,15 @@ def tuktuk(T, col='body_b', trim='v_yellow', roof='roof_r'):
         for z in (.5, .82): ball(T, (s_ * .48, -1.29, z), (.055, .025, .05), 'lampr' if z < .6 else 'amber', 14)
     quad(T, [(-.5, .925, 1.03), (.5, .925, 1.03), (.545, .745, 1.68), (-.545, .745, 1.68)], 'pane'); bar(T, [(-.5, .93, 1.02), (.5, .93, 1.02)], .014, 'chrome', 2); bar(T, [(-.05, .945, 1.05), (.25, .87, 1.3)], .007, 'rubber', 2)
     bar(T, [(0, .85, .8), (0, .62, .98)], .025, 'vinyl', 2)
-    slab(T, [(-1.28, .4), (-1.28, .98), (-1.22, .98), (-1.22, .4)], -W, W, col); quad(T, [(-.42, -1.286, .7), (.42, -1.286, .7), (.42, -1.286, .92), (-.42, -1.286, .92)], 's_slogan', [(0, 0), (1, 0), (1, 1), (0, 1)])
+    slab(T, [(-1.279, .4), (-1.279, .96), (-1.22, .96), (-1.22, .4)], -.561, .561, col); quad(T, [(-.42, -1.286, .7), (.42, -1.286, .7), (.42, -1.286, .92), (-.42, -1.286, .92)], 's_slogan', [(0, 0), (1, 0), (1, 1), (0, 1)])
     quad(T, [(-.13, -1.286, .46), (.13, -1.286, .46), (.13, -1.286, .62), (-.13, -1.286, .62)], 's_plate', [(0, 0), (1, 0), (1, 1), (0, 1)]); bar(T, [(-.6, -1.36, .36), (0, -1.4, .36), (.6, -1.36, .36)], .022, 'chrome')
     # seats
     for i in range(5):
         a = -.44 + i * .22; loft(T, [(a, -1.1, .72), (a, -.8, .74), (a, -.55, .7)], [(.112, .06), (.114, .075), (.11, .05)], 'vinylr', 14); loft(T, [(a, -1.12, .76), (a, -1.16, 1.0), (a, -1.18, 1.17)], [(.112, .06), (.114, .06), (.1, .035)], 'vinylr', 14)
     slab(T, [(-1.1, .4), (-1.1, .68), (-.56, .66), (-.56, .4)], -.54, .54, 'vinyl2')
-    loft(T, [(-.36, .22, .72), (0, .22, .73), (.36, .22, .72)], [(.05, .15), (.06, .17), (.05, .15)], 'vinylr', 16, ref=(0, 0, 1)); slab(T, [(.08, .4), (.08, .68), (.36, .68), (.36, .4)], -.34, .34, col); bar(T, [(-.6, .02, 1.02), (.6, .02, 1.02)], .018, 'chrome', 2); loft(T, [(-.36, .04, .98), (.36, .04, .98)], [(.1, .035)] * 2, 'vinylr', 14, ref=(0, 0, 1))
+    loft(T, [(-.36, .28, .72), (0, .28, .73), (.36, .28, .72)], [(.05, .15), (.06, .17), (.05, .15)], 'vinylr', 16, ref=(0, 0, 1)); slab(T, [(.12, .4), (.12, .68), (.42, .68), (.42, .4)], -.34, .34, col); bar(T, [(-.6, .02, 1.02), (.6, .02, 1.02)], .018, 'chrome', 2); loft(T, [(-.36, .04, .98), (.36, .04, .98)], [(.1, .035)] * 2, 'vinylr', 14, ref=(0, 0, 1))
     # roof: domed vinyl with scalloped fringe
-    n, m = 16, 14; top = lambda u, v: (u * .69, .98 - 2.4 * v, 1.72 + .15 * (1 - abs(u) ** 2.6) * min(1, 3.2 * v + .35, 3.2 * (1 - v) + .45) + .012 * math.cos(v * 25))
+    n, m = 16, 14; top = lambda u, v: (u * .69, .79 - 2.2 * v, 1.76 + .15 * (1 - abs(u) ** 2.6) * min(1, 3.2 * v + .35, 3.2 * (1 - v) + .45) + .012 * math.cos(v * 25))
     add(roof, [T @ Vector(top(-1 + 2 * i / n, j / m)) for j in range(m + 1) for i in range(n + 1)], [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(m) for i in range(n)])
     edge = [top(-1, j / 30) for j in range(31)] + [top(-1 + i / 9, 1) for i in range(1, 18)] + [top(1, 1 - j / 30) for j in range(31)] + [top(1 - i / 9, 0) for i in range(1, 19)]
     for i, (a, b) in enumerate(zip(edge, edge[1:])):
@@ -113,8 +117,8 @@ def tuktuk(T, col='body_b', trim='v_yellow', roof='roof_r'):
         tube(T3(T, a), T3(T, b), .016, 'chrome', 6); h = .075 if i % 2 else .055
         quad(T, [a, b, (b[0], b[1], b[2] - h), (a[0], a[1], a[2] - (.055 if i % 2 else .075))], trim)
     for y in (.7, -.1, -1.2): bar(T, [(-.6, y, 1.72), (.6, y, 1.72)], .014, 'chrome', 2)
-    box(T, -.2, .2, .62, .72, 1.86, 1.98, 'v_cream')
-    for y, f in ((.722, 1), (.618, 0)): quad(T, [(-.19, y, 1.865), (.19, y, 1.865), (.19, y, 1.975), (-.19, y, 1.975)], 's_taxi', [(1, 0), (0, 0), (0, 1), (1, 1)] if f else [(0, 0), (1, 0), (1, 1), (0, 1)])
+    box(T, -.2, .2, .5, .6, 1.89, 2.02, 'v_cream')
+    for y, f in ((.602, 1), (.498, 0)): quad(T, [(-.19, y, 1.9), (.19, y, 1.9), (.19, y, 2.01), (-.19, y, 2.01)], 's_taxi', [(1, 0), (0, 0), (0, 1), (1, 1)] if f else [(0, 0), (1, 0), (1, 1), (0, 1)])
     for i in range(22): a = i / 22 * 6.283; ball(T, (.0 + .06 * math.sin(a), .82, 1.5 + .11 * math.cos(a)), (.02,) * 3, 'petal' if i % 4 else 'petal2', 8)   # jasmine garland
     for i in range(3): ball(T, (0, .82, 1.37 - i * .035), (.017,) * 3, 'lampr' if i == 2 else 'petal2', 8)
 for k, h in dict(body_b='#24508a', body_g='#2d6a4c', vinyl2='#2c2a28').items(): gloss(k, h); SMOOTH.discard(k)

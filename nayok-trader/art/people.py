@@ -2,7 +2,7 @@
 from kit import *
 
 for k, h in dict(skinA='#b98058', skinB='#9a6440', skinC='#8a5636', hairb='#1d1714', hairg='#8d877c', eye='#120d0b', lip='#8a4334', tank='#d8d2c0', jean='#46566b', orange='#cf6a22', shirtb='#5f7f8f',
-                 apron='#b9473a', cream2='#e0d6bd', bag='#c9874a', shoe='#3b2b22', slip='#2f5f93', white2='#e6e0d0').items(): solid(k, h, .55 if k.startswith('skin') else .85)
+                 apron='#b9473a', cream2='#e0d6bd', khaki='#b3a578', capb='#7a2f28', bag='#c9874a', shoe='#3b2b22', slip='#2f5f93', white2='#e6e0d0').items(): solid(k, h, .55 if k.startswith('skin') else .85)
 for k in ('skinA', 'skinB', 'skinC'): MELT[k] = .0055
 solid('shade', '#14110f', .15)
 pattern('floral', '#6f5a8c', ('dots', (16, 13, 9), '#d9b24c', .3), ('dots', (23, 19, 9), '#d98a94', .24))
@@ -23,7 +23,7 @@ def hand(T, w, d, skin, up=(0, 0, 1)):
     loft(T, [w, w + d * .05, w + d * .085], [(.024, .024), (.036, .022), (.034, .02)], skin, 10, ref=s, k=3)
     for i in range(4): a = w + d * .08 + s * (i - 1.5) * .017; loft(T, [a, a + d * .035 - u * .008, a + d * .055 - u * .028], [(.009, .009), (.009, .009), (.007, .007)], skin, 6, k=2)
     a = w + d * .03 + s * .034; loft(T, [a, a + d * .03 + s * .018, a + d * .055 + s * .012], [(.011, .011), (.01, .01), (.008, .008)], skin, 6, k=2)
-def arm(T, sh, el, wr, skin, sleeve=None, cut=.45, r=.042, fat=1):
+def arm(T, sh, el, wr, skin, sleeve=None, cut=.45, r=.042, fat=1, palm=(0, 0, 1)):
     sh, el, wr = map(Vector, (sh, el, wr)); f = fat
     loft(T, [sh, sh.lerp(el, .5), el, el.lerp(wr, .4), wr], [(r * 1.15 * f,) * 2, (r * 1.1 * f,) * 2, (r * .95 * f,) * 2, (r * .95 * f,) * 2, (r * .62,) * 2], skin, 12)
     ball(T, sh, (r * 1.2 * f,) * 3, skin)
@@ -31,16 +31,16 @@ def arm(T, sh, el, wr, skin, sleeve=None, cut=.45, r=.042, fat=1):
         ball(T, sh + (sh - el) * .05 - Vector((sh.x * .06, 0, .004)), (r * 1.5 * f,) * 3, sleeve)
         if cut <= 1: e = sh.lerp(el, cut); loft(T, [sh + (sh - el) * .08, sh.lerp(e, .5), e], [(r * 1.42 * f,) * 2, (r * 1.52 * f,) * 2, (r * 1.62 * f,) * 2], sleeve, 14)
         else: loft(T, [sh + (sh - el) * .08, sh.lerp(el, .5), el, el.lerp(wr, .5), el.lerp(wr, .88)], [(r * 1.4 * f,) * 2, (r * 1.4 * f,) * 2, (r * 1.35 * f,) * 2, (r * 1.2 * f,) * 2, (r * 1.1 * f,) * 2], sleeve, 14)
-    hand(T, wr, (wr - el), skin)
+    hand(T, wr, (wr - el), skin, palm)
 def leg(T, hip, kn, an, skin, cloth=None, cut=1, r=.07, toe=(0, 1, 0), shoe='shoe'):
     hip, kn, an = map(Vector, (hip, kn, an)); toe = Vector(toe).normalized()
     loft(T, [hip, hip.lerp(kn, .5), kn, kn.lerp(an, .35), an], [(r,) * 2, (r * .9,) * 2, (r * .7,) * 2, (r * .72,) * 2, (r * .45,) * 2], skin, 14)
     if cloth:
         q = [hip, hip.lerp(kn, .5), kn.lerp(hip, .12 if cut < 1 else 0)] + ([kn.lerp(an, .5), kn.lerp(an, .93)] if cut >= 1 else [])
         loft(T, q, [(r * k,) * 2 for k in ((1.22, 1.2, 1.2) if cut < 1 else (1.2, 1.12, .98, .88, .84))], cloth, 16)
-    sole = an + Vector((0, 0, -.055)); up = Vector((0, 0, 1))
+    s = toe.cross(Vector((0, 0, 1))).normalized(); up = s.cross(toe); sole = an - up * .055
     loft(T, [an + up * -.01 - toe * .03, an + toe * .06 + up * -.022, an + toe * .15 + up * -.04], [(.034, .034), (.043, .03), (.04, .016)], skin, 12, k=4)
-    s = toe.cross(up); add(shoe, [T @ (sole + toe * a + s * b + up * z) for z in (-.022, .004) for a, b in ((-.075, -.03), (-.03, -.046), (.12, -.054), (.19, -.03), (.2, .02), (.12, .052), (-.03, .042), (-.075, .025))],
+    add(shoe, [T @ (sole + toe * a + s * b + up * z) for z in (-.022, .004) for a, b in ((-.075, -.03), (-.03, -.046), (.12, -.054), (.19, -.03), (.2, .02), (.12, .052), (-.03, .042), (-.075, .025))],
         [tuple(range(8))[::-1], tuple(range(8, 16))] + [(i, (i + 1) % 8, 8 + (i + 1) % 8, 8 + i) for i in range(8)])
     for q in (-1, 1): loft(T, [sole + toe * .13 + up * .04, sole + toe * .075 + s * q * .035 + up * .045, sole + toe * .03 + s * q * .045 + up * .005], [(.008, .008)] * 3, shoe, 6, k=3)
 
@@ -79,21 +79,56 @@ def nuat(T):
         loft(H, [(0, .152, -.03), (s * .04, .148, -.036), (s * .085, .118, -.045), (s * .115, .1, -.02)], [(.014, .014), (.02, .018), (.014, .014), (.004, .004)], 'hairg', 10)
         for i in range(7): a = math.radians(200 + i * 12) if s < 0 else math.radians(340 - i * 12); ball(H, (.118 * math.cos(a), .128 * math.sin(a) - .005, .0 + .012 * (i % 2)), (.03, .03, .05), 'hairg', 8)
     loft(T, [(-.17, .05, 1.0), (-.12, -.03, 1.115), (0, -.105, 1.12), (.12, -.03, 1.115), (.16, .1, 1.0), (.15, .175, .85)], [(.04, .018)] * 6, 'pakama', 10)   # cloth round the neck
-def win(T):
-    """Motorcycle-taxi rider: orange vest no. 9, long sleeves, jeans, sunglasses, arms crossed on hips."""
+def knee(hip, an, l1=.385, l2=.385):
+    """Two-bone IK in the walking plane, knee bends forward."""
+    hip, an = Vector(hip), Vector(an); d = an - hip; L = min(d.length, l1 + l2 - .002); a = (l1 * l1 - l2 * l2 + L * L) / (2 * L); h = math.sqrt(max(0, l1 * l1 - a * a)); u = d.normalized(); f = Vector((0, 1, 0)); f = (f - u * f.dot(u)).normalized()
+    return hip + u * a + f * h
+STEP = .29; STANCE = .6; STRIDE = 2 * STEP / STANCE      # metres walked per cycle at scale 1
+def stride(p):
+    """Foot path for phase p (0 = heel strike): forward offset, ankle height, toe pitch."""
+    p %= 1
+    if p < STANCE:
+        t = p / STANCE; k = max(0, (t - .62) / .38); return STEP - 2 * STEP * t, .08 + .075 * k * k, .3 * max(0, 1 - t / .16) - .75 * k * k
+    t = (p - STANCE) / (1 - STANCE); e = t * t * (3 - 2 * t); return -STEP + 2 * STEP * e, .155 * (1 - t) ** 2 + .08 * (1 - (1 - t) ** 2) + .07 * math.sin(math.pi * t), -.75 * (1 - e) + .3 * e
+def win(T, walk=None):
+    """Motorcycle-taxi rider: orange vest, long sleeves, jeans, sunglasses. walk = phase 0..1 of the walk cycle, None = standing."""
     sk = 'skinB'
-    leg(T, (-.085, 0, .84), (-.1, .03, .46), (-.11, 0, .08), sk, 'jean', 1, r=.072, toe=(-.3, 1, 0)); leg(T, (.085, 0, .84), (.14, .09, .47), (.16, .13, .08), sk, 'jean', 1, r=.072, toe=(.45, 1, 0))
-    loft(T, [(0, 0, .76), (0, 0, .86), (0, 0, .95)], [(.16, .115), (.165, .12), (.155, .11)], 'jean', 22)
+    if walk is not None:
+        a = 6.28318 * walk; T = T @ Matrix.Translation((.014 * math.sin(a + .3), 0, -.034 + .016 * -math.cos(2 * a - .5)))
+        dz = .034 + .016 * math.cos(2 * a - .5)
+        for s, q in ((-1, 0), (1, .5)):
+            y, z, pit = stride(walk + q); hip = (s * .085, 0, .84); an = (s * .075, y - .01, z + dz); leg(T, hip, knee(hip, an), an, sk, 'jean', 1, r=.072, toe=(s * .16, math.cos(pit), math.sin(pit)))
+        loft(T, [(0, 0, .76), (0, 0, .86), (0, 0, .95)], [(.16, .115), (.165, .12), (.155, .11)], 'jean', 22)
+        T = T @ Matrix.Rotation(.13 * math.cos(a), 4, 'Z') @ Matrix.Rotation(-.035, 4, 'X')
+        for s, q in ((-1, .5), (1, 0)):
+            w = .5 * math.cos(6.28318 * (walk + q) - .2) - .04; e = w + .32 + .16 * math.cos(6.28318 * (walk + q)); sh = Vector((s * .168, -.005, 1.37)); el = sh + Vector((s * .07, .27 * math.sin(w), -.27 * math.cos(w))); wr = el + Vector((s * -.015, .25 * math.sin(e), -.25 * math.cos(e)))
+            arm(T, sh, el, wr, sk, 'shirtb', 2, palm=(-s, 0, 0))
+    else:
+        _stand(T, sk)
     W = [(0, 0, .88), (0, .005, 1.02), (0, .01, 1.18), (0, 0, 1.33), (0, -.01, 1.42), (0, -.01, 1.47)]; Q = [(.165, .122), (.16, .118), (.182, .125), (.195, .115), (.12, .085), (.058, .055)]
     loft(T, W, Q, 'shirtb', 26); loft(T, W[:5], Q[:5], 'orange', 34, arc=(104, 436), grow=.02)
     for z in (0, 1): loft(T, [(0, .006 , .98 + z * .2), (0, .007, 1.01 + z * .2)], [(.162 + z * .021, .119 + z * .005)] * 2, 'cream2', 34, arc=(104, 436), grow=.024, k=2)
-    arm(T, (.168, -.005, 1.37), (.36, -.06, 1.16), (.2, .06, .97), sk, 'shirtb', 2); arm(T, (-.168, -.005, 1.37), (-.25, .06, 1.12), (-.12, .3, 1.2), sk, 'shirtb', 2)
-    box(T, -.12, -.06, .375, .4, 1.2, 1.32, 'shade')                                          # brick phone / pager
     loft(T, [(0, -.01, 1.44), (0, .005, 1.53)], [(.05, .05)] * 2, sk, 12); H = head(T, (0, .015, 1.63), sk, look=.25, smile=1)
     for s in (-1, 1): ball(H, (s * .05, .128, .03), (.038, .014, .027), 'shade', 12); tube(T3(H, (s * .085, .11, .038)), T3(H, (s * .125, 0, .03)), .005, 'shade', 5)
     ball(H, (0, -.014, .035), (.134, .143, .15), 'hairb', 22, rot=Matrix.Rotation(.5, 3, 'X'), cut=-.12)
     for i in range(11): x = -.1 + i * .02; loft(H, [(x * .7 + .02, -.02, .185 - x * x * 3), (x + .012, .085, .165 - x * x * 3), (x - .014, .132 - x * x * 3, .1 - .012 * (i % 3) - x * x * 2)], [(.02, .016), (.022, .018), (.006, .006)], 'hairb', 8)   # side-swept fringe
     for s in (-1, 1): loft(T, [(s * .075, -.05, 1.485), (s * .062, .045, 1.475), (s * .03, .1, 1.43)], [(.012, .03), (.012, .032), (.01, .026)], 'shirtb', 10)
+def _stand(T, sk):
+    leg(T, (-.085, 0, .84), (-.1, .03, .46), (-.11, 0, .08), sk, 'jean', 1, r=.072, toe=(-.3, 1, 0)); leg(T, (.085, 0, .84), (.14, .09, .47), (.16, .13, .08), sk, 'jean', 1, r=.072, toe=(.45, 1, 0))
+    loft(T, [(0, 0, .76), (0, 0, .86), (0, 0, .95)], [(.16, .115), (.165, .12), (.155, .11)], 'jean', 22)
+    arm(T, (.168, -.005, 1.37), (.36, -.06, 1.16), (.2, .06, .97), sk, 'shirtb', 2); arm(T, (-.168, -.005, 1.37), (-.25, .06, 1.12), (-.12, .3, 1.2), sk, 'shirtb', 2)
+    box(T, -.12, -.06, .375, .4, 1.2, 1.32, 'shade')                                          # brick phone / pager
+def driver(T):
+    """Tuk-tuk driver, seated at the tuk-tuk's own coordinates: faded cap, khaki shirt, towel on the neck."""
+    sk = 'skinC'
+    for s in (-1, 1): leg(T, (s * .09, .14, .85), (s * .17, .52, .87), (s * .17, .53, .49), sk, 'jean', 1, r=.07, toe=(s * .3, 1, 0), shoe='slip')
+    loft(T, [(0, .1, .8), (0, .12, .9), (0, .13, 1.0)], [(.165, .13), (.17, .14), (.165, .13)], 'jean', 22)
+    loft(T, [(0, .12, .93), (0, .15, 1.05), (0, .155, 1.18), (0, .14, 1.31), (0, .13, 1.39), (0, .13, 1.43)], [(.172, .14), (.178, .15), (.185, .135), (.188, .11), (.12, .085), (.058, .055)], 'khaki', 26)
+    for s in (-1, 1): arm(T, (s * .165, .14, 1.34), (s * .29, .24, 1.12), (s * .325, .33, 1.05), sk, 'khaki', .75)
+    loft(T, [(-.13, .27, 1.2), (-.11, .18, 1.38), (0, .075, 1.4), (.11, .18, 1.38), (.12, .28, 1.16)], [(.032, .016)] * 5, 'cream2', 10)
+    loft(T, [(0, .13, 1.38), (0, .145, 1.46)], [(.05, .05)] * 2, sk, 12); H = head(T, (0, .165, 1.53), sk, look=.12, smile=1.6)
+    ball(H, (0, -.012, .045), (.135, .145, .135), 'hairb', 20, rot=Matrix.Rotation(.45, 3, 'X'), cut=-.1); ball(H, (0, .0, .065), (.139, .15, .12), 'capb', 22, cut=.02)
+    loft(H, [(0, .1, .07), (0, .17, .068), (0, .225, .055)], [(.115, .012), (.105, .01), (.06, .006)], 'capb', 16, k=4)
 def face(x, y, deg, z=0, s=1.0): return Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(deg), 4, 'Z') @ Matrix.Scale(s, 4)
 if __name__ == '__main__':
     box(I, -20, 20, -20, 20, -.2, 0, 'walk')

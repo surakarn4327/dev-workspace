@@ -1,0 +1,12 @@
+"""Moving sprites. `python anims.py win|tuk_blue|tuk_green [frame ...]`. 100 px per metre, 24 fps."""
+import sys
+from people import *
+from vehicles import *
+which = sys.argv[1]; pick = [int(a) for a in sys.argv[2:]]
+if which == 'win':
+    sprite('win', lambda i: win(face(0, 0, 90, 0, 1.12), i / 24), pick or range(24), 3, 300, 300, .95)
+else:
+    def tuk(i):
+        a = i / 10 * 6.28318; T = Matrix.Translation((0, 0, .006 * math.sin(a * 2))) @ at(0, 0, 90 if which == 'tuk_blue' else -90) @ Matrix.Rotation(.007 * math.sin(a), 4, 'Y')
+        tuktuk(T, *(() if which == 'tuk_blue' else ('body_g', 'v_cream', 'roof_b')), roll=-i * 1.25664 * 3 / 5)
+    sprite(which, tuk, pick or range(10), 5, 500, 400, .8)

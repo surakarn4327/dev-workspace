@@ -185,27 +185,44 @@ def cable(a,b,sag,r=.02):
     for i in range(n): tube(pt(i/n),pt((i+1)/n),r,'cable',5)
 SMOOTH=set()  # materials shaded smooth
 MELT={}      # material -> voxel size: overlapping parts fuse into one surface
-def render(name,target,span,width=1300,samples=24,aspect=.74):
-    # ---------- emit meshes ----------
+def emit():
+    """Turn the batched geometry into Blender objects."""
     for m,(v,f,uv) in G.items():
-        me=bpy.data.meshes.new(m); me.from_pydata([tuple(p) for p in v],[],f); me.materials.append(M[m]); 
+        me=bpy.data.meshes.new(m); me.from_pydata([tuple(p) for p in v],[],f); me.materials.append(M[m])
         l=me.uv_layers.new(); i=0
         for u in uv:
             for q in u: l.data[i].uv=q; i+=1
         ob=bpy.data.objects.new(m,me); me.shade_smooth() if m in SMOOTH else None; sc.collection.objects.link(ob)
         if m in MELT: b=ob.modifiers.new('r','REMESH'); b.mode='VOXEL'; b.voxel_size=MELT[m]; b.use_smooth_shade=True; b=ob.modifiers.new('s','SMOOTH'); b.factor=.5; b.iterations=4
         if m in('mint','cream','pink','ochre','conc','concd','trim'): b=ob.modifiers.new('b','BEVEL'); b.width=.018; b.segments=1; b.limit_method='ANGLE'
-    print('tris~',sum(len(g[1]) for g in G.values()))
-    # ---------- light, camera, render ----------
+def clear():
+    G.clear()
+    for o in [o for o in sc.objects if o.type=='MESH']: me=o.data; bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
+_norm=[]
+def stage(target,span,width,height):
+    """The one sun, sky and camera angle used by every image in the game."""
     su=bpy.data.lights.new('sun','SUN'); su.energy=4.0; su.angle=.03; su.color=(1,.91,.76); so=bpy.data.objects.new('sun',su); so.rotation_euler=Vector((.78,.34,-1.0)).to_track_quat('-Z','Y').to_euler(); sc.collection.objects.link(so)
     w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; bg=w.node_tree.nodes.get('Background') or w.node_tree.nodes.new('ShaderNodeBackground'); bg.inputs[0].default_value=(.62,.72,.82,1); bg.inputs[1].default_value=.75
-    ca=bpy.data.cameras.new('c'); ca.type='ORTHO'; ca.ortho_scale=span; co=bpy.data.objects.new('c',ca); sc.collection.objects.link(co); sc.camera=co
-    d=Vector((-1,-1,math.sqrt(2)*math.tan(math.radians(30)))).normalized(); tgt=Vector(target); co.location=tgt+d*60; co.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); ca.clip_end=200
-    sc.render.engine='CYCLES'; sc.cycles.samples=samples; sc.cycles.use_denoising=True; sc.cycles.max_bounces=5
-    sc.render.resolution_x=width; sc.render.resolution_y=int(width*aspect); sc.view_settings.view_transform='Standard'; sc.view_settings.exposure=-.1
+    ca=bpy.data.cameras.new('c'); ca.type='ORTHO'; ca.ortho_scale=span; ca.sensor_fit='HORIZONTAL'; co=bpy.data.objects.new('c',ca); sc.collection.objects.link(co); sc.camera=co
+    d=Vector((-1,-1,math.sqrt(2)*math.tan(math.radians(30)))).normalized(); co.location=Vector(target)+d*60; co.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); ca.clip_end=200
+    sc.render.engine='CYCLES'; sc.cycles.max_bounces=5; sc.render.resolution_x=width; sc.render.resolution_y=height
+    s=N('norm'); s.t.nodes.remove(s.b); g=s.n('NewGeometry'); v=s.n('VectorMath',operation='MULTIPLY_ADD'); v.inputs[1].default_value=(.5,.5,.5); v.inputs[2].default_value=(.5,.5,.5); s.l(g.outputs['Normal'],v.inputs[0]); e=s.n('Emission'); s.l(v.outputs[0],e.inputs[0]); out=next(n for n in s.t.nodes if n.type=='OUTPUT_MATERIAL'); s.l(e.outputs[0],out.inputs[0]); _norm.append(s.m)
+def shoot(name,samples,nsamples=16):
+    """Colour pass plus a normal pass that post.py uses for edges."""
+    sc.view_layers[0].material_override=None; sc.cycles.samples=samples; sc.cycles.use_denoising=True; sc.view_settings.view_transform='Standard'; sc.view_settings.exposure=-.1
     sc.render.filepath=OUT+name+'-beauty.png'; bpy.ops.render.render(write_still=True)
-    s=N('norm'); s.t.nodes.remove(s.b); g=s.n('NewGeometry'); v=s.n('VectorMath',operation='MULTIPLY_ADD'); v.inputs[1].default_value=(.5,.5,.5); v.inputs[2].default_value=(.5,.5,.5); s.l(g.outputs['Normal'],v.inputs[0]); e=s.n('Emission'); s.l(v.outputs[0],e.inputs[0]); out=next(n for n in s.t.nodes if n.type=='OUTPUT_MATERIAL'); s.l(e.outputs[0],out.inputs[0])
-    sc.view_layers[0].material_override=s.m; sc.cycles.samples=16; sc.cycles.use_denoising=False; sc.view_settings.view_transform='Raw'; sc.view_settings.exposure=0; sc.render.filepath=OUT+name+'-norm.png'; bpy.ops.render.render(write_still=True)
+    sc.view_layers[0].material_override=_norm[0]; sc.cycles.samples=nsamples; sc.cycles.use_denoising=False; sc.view_settings.view_transform='Raw'; sc.view_settings.exposure=0
+    for o in sc.objects: o.hide_render=o.name=='catcher'
+    sc.render.filepath=OUT+name+'-norm.png'; bpy.ops.render.render(write_still=True)
+    for o in sc.objects: o.hide_render=False
+def render(name,target,span,width=1300,samples=24,aspect=.74):
+    emit(); stage(target,span,width,int(width*aspect)); shoot(name,samples)
+def sprite(name,build,frames,span,width,height,lift=.8,samples=16):
+    """Transparent frames with their ground shadow. The world origin sits `lift` metres below the image centre."""
+    sc.render.film_transparent=True; stage((0,0,lift),span,width,height)
+    for i in frames:
+        clear(); build(i); emit(); me=bpy.data.meshes.new('catcher'); me.from_pydata([(-9,-9,0),(9,-9,0),(9,9,0),(-9,9,0)],[],[(0,1,2,3)]); o=bpy.data.objects.new('catcher',me); o.is_shadow_catcher=True; sc.collection.objects.link(o)
+        shoot(f'{name}-{i:02d}',samples,8)
 # ---------- cloth, smooth sweeps ----------
 def pattern(name, base, *layers, rough=.9):
     """Cloth with a UV-space pattern so it moves with the body. layers: (kind, scale, colour, threshold)."""
@@ -219,9 +236,12 @@ def pattern(name, base, *layers, rough=.9):
             x = s.n('SeparateXYZ'); s.l(m.outputs[0], x.inputs[0]); fr = s.n('Math', operation='FRACT'); s.l(x.outputs[0 if kind == 'v' else 1], fr.inputs[0])
             f = s.n('Math', operation='LESS_THAN'); s.l(fr.outputs[0], f.inputs[0]); f.inputs[1].default_value = th; f = s.mul(f.outputs[0], .75)
         a = s.mix(f, a, rgb(col))
-    if rough > .6: a = s.mix(s.mul(s.noise((5, 5, 3), .4, .75, 5), .3), a, rgb('#5a4c3c'))      # washed and worn
+    def wn(sc, lo, hi, det):
+        m = s.n('VectorMath', operation='MULTIPLY'); m.inputs[1].default_value = sc; s.l(uv.outputs[0], m.inputs[0]); q = s.n('TexNoise'); q.inputs['Scale'].default_value = 1; q.inputs['Detail'].default_value = det; s.l(m.outputs[0], q.inputs['Vector'])
+        r = s.n('MapRange'); r.inputs[1].default_value = lo; r.inputs[2].default_value = hi; s.l(q.outputs[0], r.inputs[0]); return r.outputs[0]
+    if rough > .6: a = s.mix(s.mul(wn((5, 4, 1), .4, .75, 5), .3), a, rgb('#5a4c3c'))      # washed and worn
     a = s.mix(s.mul(s.ao(.12, .3, .95), .55), a, rgb('#2a211a'))
-    M[name] = s.done(a, rough, 0, s.noise((16, 16, 5), .25, .75, 2) if rough > .6 else None, .9); SMOOTH.add(name)
+    M[name] = s.done(a, rough, 0, wn((17, 6, 1), .25, .75, 2) if rough > .6 else None, .9); SMOOTH.add(name)
 def solid(name, h, rough=.85): pattern(name, h, rough=rough)
 def curve(P, k=5):
     P = [Vector(p) for p in P]; o = []

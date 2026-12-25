@@ -1,6 +1,7 @@
 """Approved prototype 01: corner shophouse row."""
 from kit import *
 from vehicles import bike
+from road import road
 # ---------- one shop bay ----------
 F0,FH=3.7,3.05
 def bay(T,u,w,wall,floors,o,flip):
@@ -106,8 +107,8 @@ def hang(T,u,z0,z1,name,flip):
 hang(A,W*2+.02,6.2,8.9,'vert',False); hang(B,W+.02,5.6,8.3,'pawn',True)
 # ---------- street ----------
 box(I,-4.2,18,-4.2,.2,-.18,0,'walk'); box(I,-4.2,.2,.2,14,-.18,0,'walk'); box(I,-.2,18,-.2,14,-.3,-.02,'concd')
-box(I,-4.4,18,-4.4,-4.2,-.2,.02,'conc'); box(I,-4.4,-4.2,-4.2,14,-.2,.02,'conc'); box(I,-22,40,-22,-4.4,-.4,-.2,'asphalt'); box(I,-22,-4.4,-4.4,40,-.4,-.2,'asphalt'); box(I,18,40,-4.4,40,-.25,-.02,'walk'); box(I,-4.4,40,14,40,-.25,-.02,'walk')
-for i in range(6): box(I,-3+i*3.4,-1.4+i*3.4,-7,-6.85,-.2,-.194,'skinny'); box(I,-7,-6.85,-3+i*3.4,-1.4+i*3.4,-.2,-.194,'skinny')
+box(I,18,60,-4.2,60,-.25,-.02,'walk'); box(I,-4.2,60,14,60,-.25,-.02,'walk')
+road()
 table(12.6,-2.5); table(14.4,-2.9)
 for i,(x,c) in enumerate(((4.3,'v_red'),(5.1,'v_blue'),(5.9,'v_black'))): bike(x,-3.1,-1.35-.06*i,c)
 bike(-3.1,5.2,3.3,'v_red'); bike(-3.1,6.1,3.2,'v_green',True)
