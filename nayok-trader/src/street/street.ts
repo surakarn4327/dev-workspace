@@ -198,16 +198,19 @@ export class Street {
     return this.win.state === 'gone' ? null : box(this.win.x, WIN_Y, roadStep(this.win.x), 1.1, 2.1);
   }
 
-  /** Front-most thing under a scene point. */
+  /** What is under a scene point: vehicles cover people, then whoever's middle is nearest. */
   hit(p: Point): Target | null {
-    const all: Target[] = [
-      ...this.vehicles.filter((v) => v.kind === 'tuk_blue').map((v): Target => ({ kind: 'vehicle', id: v.id })),
-      ...this.vehicles.filter((v) => v.kind === 'tuk_green').map((v): Target => ({ kind: 'vehicle', id: v.id })),
-      { kind: 'person', id: 'win' }, { kind: 'person', id: 'nuat' }, { kind: 'person', id: 'somsri' }, { kind: 'dog' },
-    ];
-    return all.find((t) => {
+    const near = (t: Target): number => {
       const b = this.boxOf(t);
-      return b && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
-    }) ?? null;
+      if (!b || p.x < b.x || p.x > b.x + b.w || p.y < b.y || p.y > b.y + b.h) return Infinity;
+      return Math.abs(p.x - b.x - b.w / 2);
+    };
+    const pick = (all: Target[]): Target | null => {
+      const best = all.map((t) => ({ t, d: near(t) })).sort((a, b) => a.d - b.d)[0];
+      return best && best.d < Infinity ? best.t : null;
+    };
+    const cars = (kind: VehicleKind): Target[] => this.vehicles.filter((v) => v.kind === kind).map((v) => ({ kind: 'vehicle', id: v.id }));
+    return pick(cars('tuk_blue')) ?? pick(cars('tuk_green'))
+      ?? pick([{ kind: 'person', id: 'win' }, { kind: 'person', id: 'nuat' }, { kind: 'person', id: 'somsri' }, { kind: 'dog' }]);
   }
 }
