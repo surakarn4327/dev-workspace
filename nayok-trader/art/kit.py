@@ -79,7 +79,7 @@ s=N('walk'); br=s.n('TexBrick'); s.l(s.pos((1,1,1)),br.inputs['Vector']); br.off
 for i,h in((1,'#a59d8a'),(2,'#978f7d'),(3,'#6f6859')): br.inputs[i].default_value=rgb(h)
 br.inputs['Scale'].default_value=1; br.inputs['Mortar Size'].default_value=.018; br.inputs['Brick Width'].default_value=.6; br.inputs['Row Height'].default_value=.6
 a=s.mix(s.mul(s.noise((.55,.55,.55),.42,.66,9),.75),br.outputs[0],rgb('#544d40')); M['walk']=s.done(s.mix(s.mul(s.ao(.5,.4,.95),.6),a,rgb('#2f2a22')),.92)
-for k in('corner','med','video','tape','noodle','vert','pawn','poster','taxi','plate','slogan','salon','repair','chicken','dentist','tailor','lotto','books'): M['s_'+k]=sign(k)
+for k in('corner','med','video','tape','noodle','vert','pawn','poster','taxi','plate','slogan','salon','repair','chicken','dentist','tailor','lotto','books','seng','nowater'): M['s_'+k]=sign(k)
 # ---------- mesh batching ----------
 G={}
 def add(mat,vs,fs,uv=None):
@@ -157,12 +157,14 @@ def laundry(T,u0,u1,n,z):
         for i in range(k): 
             a,b=u+w*i/k,u+w*(i+1)/k; f=lambda q:n+.03*math.sin(q*22); quad(T,[(a,f(a),z),(b,f(b),z),(b,f(b)*1.0+.02,z-h),(a,f(a)+.02,z-h)],c)
         u+=w+R.uniform(.04,.14)
+M['fol']=M['leaf']; M['fol2']=M['leaf2']; WILT=0   # 0 = watered, 1 = hanging dead
 def plant(p,s=1,pot='clay'):
     p=Vector(p); tube(p,p+Vector((0,0,.3*s)),.13*s,pot,12,.18*s)
     for i in range(R.randint(9,14)):
         a=R.uniform(0,6.28); L=R.uniform(.35,.65)*s; w=.07*s; q=p+Vector((0,0,.28*s)); d=Vector((math.cos(a),math.sin(a),0)); x=Vector((-d.y,d.x,0)); up=R.uniform(.5,1.2)
         P=[q+d*L*t+Vector((0,0,L*up*t*(1.5-t*.95))) for t in(0,.35,.7,1)]
-        W=[.2*w,w,w*.8,.02*w]; m=R.choice(['leaf','leaf2'])
+        W=[.2*w,w,w*.8,.02*w]; m=R.choice(['fol','fol2']); up*=1-1.15*WILT
+        P=[q+d*L*t*(1-.35*WILT*t)+Vector((0,0,L*up*t*(1.5-t*.95)-WILT*.32*s*t*t+WILT*.16*s*t)) for t in(0,.35,.7,1)]; W=[a*(1-.45*WILT) for a in W]
         for j in range(3): add(m,[P[j]-x*W[j],P[j]+x*W[j],P[j+1]+x*W[j+1],P[j+1]-x*W[j+1]],[(0,1,2,3)])
 # ---------- street props ----------
 def stool(x,y,m='redp',z=0):
@@ -198,11 +200,12 @@ def emit():
 def clear():
     G.clear()
     for o in [o for o in sc.objects if o.type=='MESH']: me=o.data; bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
+SUN=(4.0,(1,.91,.76)); SKY=((.62,.72,.82,1),.75)   # a season may replace these before render()
 _norm=[]
 def stage(target,span,width,height):
     """The one sun, sky and camera angle used by every image in the game."""
-    su=bpy.data.lights.new('sun','SUN'); su.energy=4.0; su.angle=.03; su.color=(1,.91,.76); so=bpy.data.objects.new('sun',su); so.rotation_euler=Vector((.78,.34,-1.0)).to_track_quat('-Z','Y').to_euler(); sc.collection.objects.link(so)
-    w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; bg=w.node_tree.nodes.get('Background') or w.node_tree.nodes.new('ShaderNodeBackground'); bg.inputs[0].default_value=(.62,.72,.82,1); bg.inputs[1].default_value=.75
+    su=bpy.data.lights.new('sun','SUN'); su.energy=SUN[0]; su.angle=.03; su.color=SUN[1]; so=bpy.data.objects.new('sun',su); so.rotation_euler=Vector((.78,.34,-1.0)).to_track_quat('-Z','Y').to_euler(); sc.collection.objects.link(so)
+    w=bpy.data.worlds.new('w'); sc.world=w; w.use_nodes=True; bg=w.node_tree.nodes.get('Background') or w.node_tree.nodes.new('ShaderNodeBackground'); bg.inputs[0].default_value=SKY[0]; bg.inputs[1].default_value=SKY[1]
     ca=bpy.data.cameras.new('c'); ca.type='ORTHO'; ca.ortho_scale=span; ca.sensor_fit='HORIZONTAL'; co=bpy.data.objects.new('c',ca); sc.collection.objects.link(co); sc.camera=co
     d=Vector((-1,-1,math.sqrt(2)*math.tan(math.radians(30)))).normalized(); co.location=Vector(target)+d*60; co.rotation_euler=(-d).to_track_quat('-Z','Y').to_euler(); ca.clip_end=200
     sc.render.engine='CYCLES'; sc.cycles.max_bounces=5; sc.render.resolution_x=width; sc.render.resolution_y=height
