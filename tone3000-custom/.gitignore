@@ -15,3 +15,6 @@ Thumbs.db
 *.log
 .cache/
 .vite/
+
+# fetched third-party code (pinned in deps.md), never committed
+third_party/
