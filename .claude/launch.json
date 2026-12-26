@@ -69,6 +69,18 @@
                                "port":  5173
                            },
                            {
+                               "name":  "esp-midi-bridge",
+                               "runtimeExecutable":  "esp-midi/bridge/.venv/Scripts/python.exe",
+                               "runtimeArgs":  [
+                                                   "esp-midi/bridge/bridge.py",
+                                                   "--com",
+                                                   "COM4",
+                                                   "--port",
+                                                   "8000"
+                                               ],
+                               "port":  8000
+                           },
+                           {
                                "name":  "expense-tracker",
                                "runtimeExecutable":  "npm",
                                "runtimeArgs":  [

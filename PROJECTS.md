@@ -5,7 +5,11 @@
 | โปรเจกต์ | ชนิด | พอร์ต | เกิดเมื่อ | คำอธิบาย |
 |---|---|---|---|---|
 <!-- PROJECTS:START -->
+| [gp50-custom-firmware](gp50-custom-firmware/) | blank | - | 2026-12-24 | Custom firmware สำหรับ Valeton GP-50: global tap tempo, global EQ, หางเสียงข้าม preset |
+| [ninja-indicator](ninja-indicator/) | blank | - | 2026-12-13 | Pine Script indicator for TradingView showing swing structure (HH/HL/LH/LL) and CHoCH |
+| [tone3000-custom](tone3000-custom/) | blank | - | 2026-11-28 | แอป standalone เลือกเสียงจาก tone3000 (NAM/IR) ได้เองแบบสตรีม ไม่ต้องโหลดไฟล์เอง |
 | [expense-tracker](expense-tracker/) | next | 3000 | 2026-11-18 | เว็บแอปบันทึกรายรับ-รายจ่าย (Next.js + Supabase) พร้อมปฏิทินกำไรรายเดือน — ย้ายมาจาก repo แยกเดิม 2026-12-17 |
+| [esp-midi](esp-midi/) | blank | 8000 (bridge หน้าเว็บผ่าน USB) | 2026-11-04 | ESP32-WROOM-32 BLE MIDI controller สำหรับ Valeton GP-50 (ทดสอบผ่านหน้าเว็บก่อน แล้วค่อยต่อ footswitch) |
 | [wire-up](wire-up/) | web | 5173 | 2026-10-07 | Virtual electronics lab: realistic circuit simulation with breadboard, instruments, Arduino and ESP32, plus mission-style lessons |
 | [kin-arai-dee](kin-arai-dee/) | web | 5172 | 2026-10-05 | แอปช่วยตรวจเมนูอาหารสำหรับผู้ป่วย เริ่มจากอาหารไอโอดีนต่ำก่อนกลืนแร่ (I-131) รองรับหลายโรคในอนาคต |
 | [agent-office](agent-office/) | web | 5171, 8071 (ตัวช่วยค้นเว็บ/ข่าว/อ่านหน้า ในเครื่อง) | 2026-10-02 | ออฟฟิศพิกเซล 8-bit แสดงบริษัท AI agent ที่ทำงานเป็นลำดับชั้น (เจ้าของ → หัวหน้าแผนก → ลูกน้อง → ส่งงานให้ผู้ใช้) |
