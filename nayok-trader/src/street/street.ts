@@ -40,6 +40,11 @@ const roadStep = (x: number): number => {
 
 export class Street {
   time = 0;
+  /** What is on screen, 0 green to 1 bone dry. It follows `droughtGoal` at the pace of weather. */
+  drought = 0;
+  droughtGoal = 0;
+  /** Rain falls while the street is turning green again. */
+  rain = 0;
   talking: Target | null = null;
   vehicles: Vehicle[] = [];
   puffs: Puff[] = [];
@@ -61,6 +66,9 @@ export class Street {
 
   update(dt: number): void {
     this.time += dt;
+    const gap = this.droughtGoal - this.drought;
+    this.drought += Math.max(-0.22 * dt, Math.min(0.6 * dt, gap));
+    this.rain = Math.min(1, Math.max(0, this.rain + (gap < -0.02 ? 1.6 : -0.7) * dt));
     this.updateWin(dt);
     this.updateNuat(dt);
     this.updateCook(dt);

@@ -2,7 +2,10 @@ import art from './art.json' with { type: 'json' };
 import { SCENE_H, SCENE_W, type View } from './iso.ts';
 import type { SheetName, Sprite, Street } from './street.ts';
 
-export type Images = Record<SheetName | 'scene' | 'smoke' | 'steam', CanvasImageSource>;
+export type PropName = keyof typeof art.props;
+export type ImageName = SheetName | 'scene' | 'dry' | `prop_${PropName}`;
+export const PROPS = Object.keys(art.props) as PropName[];
+export type Images = Record<ImageName | 'smoke' | 'steam', CanvasImageSource>;
 
 /** Soft round puff, drawn once and scaled for every smoke particle. */
 export function paintPuff(ctx: CanvasRenderingContext2D, size: number, rgb: string): void {
@@ -28,16 +31,54 @@ function puffs(ctx: CanvasRenderingContext2D, images: Images, street: Street, st
   ctx.globalAlpha = 1;
 }
 
+/** How solid a drought prop is: each one is put out at its own moment instead of ghosting in with the dust. */
+export function propAlpha(name: PropName, drought: number): number {
+  return Math.min(1, Math.max(0, (drought - art.props[name].at) / 0.04));
+}
+
+function ground(ctx: CanvasRenderingContext2D, images: Images, drought: number): void {
+  if (drought < 1) ctx.drawImage(images.scene, 0, 0, SCENE_W, SCENE_H);
+  if (drought <= 0) return;
+  ctx.globalAlpha = drought;
+  ctx.drawImage(images.dry, 0, 0, SCENE_W, SCENE_H);
+  for (const name of PROPS) {
+    const p = art.props[name];
+    ctx.globalAlpha = propAlpha(name, drought);
+    if (ctx.globalAlpha > 0) ctx.drawImage(images[`prop_${name}`], p.x, p.y, p.w, p.h);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Slanted streaks over the whole view. Each has a fixed lane, so nothing needs to be stored. */
+function rain(ctx: CanvasRenderingContext2D, street: Street, w: number, h: number, dpr: number): void {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = `rgba(38,52,66,${(0.24 * street.rain).toFixed(3)})`;
+  ctx.fillRect(0, 0, w, h);
+  ctx.beginPath();
+  const count = Math.round(Math.min(420, (w * h) / 2600) * street.rain);
+  for (let i = 0; i < count; i++) {
+    const near = 0.6 + 0.4 * ((i * 0.618) % 1), long = 34 * near;
+    const y = ((i * 0.7548 + street.time * 1.9 * near) % 1) * (h + 80) - 60;
+    const x = ((i * 0.5698 + Math.floor(i * 0.7548 + street.time * 1.9 * near) * 0.37) % 1) * (w + 60) - (y / h) * 40;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - long * 0.14, y + long);
+  }
+  ctx.strokeStyle = 'rgba(214,226,232,.5)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+}
+
 /** w and h are CSS pixels. */
 export function draw(ctx: CanvasRenderingContext2D, images: Images, street: Street, v: View, w: number, h: number, dpr: number): void {
   const k = v.zoom * dpr;
   ctx.setTransform(k, 0, 0, k, (w / 2) * dpr - v.x * k, (h / 2) * dpr - v.y * k);
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(images.scene, 0, 0, SCENE_W, SCENE_H);
+  ground(ctx, images, street.drought);
   const [stall, ...others] = street.sprites();
   if (stall) sprite(ctx, images, stall);
   puffs(ctx, images, street, true);
   for (const s of others) sprite(ctx, images, s);
   puffs(ctx, images, street, false);
   for (const s of street.vehicleSprites()) sprite(ctx, images, s);
+  if (street.rain > 0) rain(ctx, street, w, h, dpr);
 }

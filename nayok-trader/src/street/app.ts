@@ -1,8 +1,8 @@
 import art from './art.json' with { type: 'json' };
-import { draw, paintPuff, type Images } from './draw.ts';
+import { draw, paintPuff, PROPS, type ImageName, type Images } from './draw.ts';
 import { clampView, project, toScene, toScreen, zoomAt, type Point, type View } from './iso.ts';
 import { Street, type SheetName, type Target } from './street.ts';
-import { Deck, DOG_LINES, DRIVER_SHOUTS, PEOPLE, type PersonId, type Talk } from './talk.ts';
+import { Deck, DOG_LINES, DRIVER_SHOUTS, DRY_DOG_LINES, PEOPLE, type PersonId, type Talk } from './talk.ts';
 
 const $ = <T extends HTMLElement>(q: string): T => document.querySelector<T>(q)!;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] => {
@@ -13,7 +13,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''):
 };
 
 async function loadImages(progress: (part: number) => void): Promise<Images> {
-  const names: (SheetName | 'scene')[] = ['scene', ...(Object.keys(art.sheets) as SheetName[])];
+  const names: ImageName[] = ['scene', 'dry', ...PROPS.map((p) => `prop_${p}` as const), ...(Object.keys(art.sheets) as SheetName[])];
   let done = 0;
   const load = async (name: string): Promise<HTMLImageElement> => {
     const img = new Image();
@@ -48,9 +48,11 @@ export async function start(): Promise<void> {
 
   const street = new Street();
   const talks = Object.fromEntries(Object.entries(PEOPLE).map(([id, p]) => [id, new Deck(p.talks)])) as Record<PersonId, Deck<Talk>>;
-  const shouts = new Deck(DRIVER_SHOUTS), naps = new Deck(DOG_LINES);
+  const dryTalks = Object.fromEntries(Object.entries(PEOPLE).map(([id, p]) => [id, new Deck(p.dry)])) as Record<PersonId, Deck<Talk>>;
+  const shouts = new Deck(DRIVER_SHOUTS), naps = new Deck(DOG_LINES), dryNaps = new Deck(DRY_DOG_LINES);
+  const isDry = (): boolean => street.drought >= 0.5;
   let w = 0, h = 0, dpr = 1;
-  const home = project(5.6, -3.2, 0.9);
+  const home = project(4.6, -3.2, 0.9);
   let view: View = { ...home, zoom: 0.1 };
   let glide: Point | null = null;
   let bubbleFor: Target | null = null, closeAt = 0;
@@ -86,7 +88,7 @@ export async function start(): Promise<void> {
     }
     hint.hidden = true;
     street.talking = t;
-    const person = PEOPLE[id], talk = talks[id].next();
+    const person = PEOPLE[id], talk = (isDry() ? dryTalks : talks)[id].next();
     const title = el('h2', person.name), job = el('small', person.job);
     const box = el('div');
     for (const r of talk.replies) {
@@ -111,7 +113,7 @@ export async function start(): Promise<void> {
     if (t.kind === 'person') return talkTo(t.id);
     close();
     hint.hidden = true;
-    open(t, [el('p', (t.kind === 'dog' ? naps : shouts).next())], true, t.kind === 'dog' ? 3 : 4);
+    open(t, [el('p', (t.kind === 'dog' ? (isDry() ? dryNaps : naps) : shouts).next())], true, t.kind === 'dog' ? 3 : 4);
   };
   function placeBubble(): void {
     const head = bubbleFor && street.headOf(bubbleFor);
@@ -126,6 +128,18 @@ export async function start(): Promise<void> {
     b.onclick = () => talkTo(id);
     $('nav').append(b);
   }
+
+  // ---------- weather, a trial control until the vault drives it ----------
+  const slider = $<HTMLInputElement>('#drought'), season = $('#season');
+  const readSeason = (): void => {
+    const d = slider.valueAsNumber / 100;
+    const text = d < 0.1 ? 'ซอยเขียว' : d < 0.45 ? 'เริ่มแล้ง' : d < 0.75 ? 'น้ำหมด' : 'แล้งหนัก';
+    street.droughtGoal = d;
+    season.textContent = text;
+    slider.setAttribute('aria-valuetext', text);
+  };
+  slider.addEventListener('input', readSeason);
+  readSeason();
 
   // ---------- pointer, wheel, keys ----------
   const fingers = new Map<number, Point>();

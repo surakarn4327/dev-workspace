@@ -1,5 +1,6 @@
-"""The same corner in a long drought. Same layout as block.py, so the game can fade between them. Usage: drought.py [px per metre] [x0 y0 x1 y1]"""
-import sys
+"""The same corner in a long drought. Same layout as block.py, so the game can fade between them. Usage: drought.py [px per metre] [x0 y0 x1 y1]
+NOPROPS=1 leaves out shutters, signs, tank and buckets: the game fades that plate in and adds the props one by one (see pack.py)."""
+import os, sys
 import kit
 kit.WILT = .68; kit.SUN = (4.5, (1, .88, .68)); kit.SKY = ((.76, .73, .64, 1), .74)
 from block import *
@@ -28,6 +29,7 @@ def shut(T, i, flip, paper=True):
     u = i * W
     for k in range(22): box(T, u + .18, u + W - .18, -.24, -.19 + .025 * (k % 2), .14 + .15 * k, .14 + .15 * (k + 1), 'shut')
     if paper: plate(T, u + 1.3, u + 2.6, 4.42, 5.3, .7, 'seng', flip, .03)   # tied to the balcony, above the awning
+before = {m: len(g[1]) for m, g in G.items()}
 for i in (1, 3, 5): shut(A, i, False)
 for i in (0, 2): shut(B, i, True)
 # the queue for water: buckets hold their owners' places
@@ -46,11 +48,13 @@ for i in range(11):
     else:
         tube(p, p + Vector((0, 0, .3)), .125, m, 16, .165); tube(p + Vector((0, 0, .301)), p + Vector((0, 0, .303)), .15, 'inside', 16)
         for k in range(6): a, b = k * math.pi / 6, (k + 1) * math.pi / 6; tube(p + Vector((.16 * math.cos(a), .05, .3 + .13 * math.sin(a))), p + Vector((.16 * math.cos(b), .05, .3 + .13 * math.sin(b))), .008, 'steel', 4)
+if os.environ.get('NOPROPS'):
+    for m, g in G.items(): n = before.get(m, 0); del g[1][n:], g[2][n:]
 for i in range(420):   # fallen leaves, thicker by the shop fronts and the kerb
     a = Q.uniform(-4, 24); b = Q.choice((Q.uniform(-2.2, -.6), Q.uniform(-4.1, -3.6), Q.uniform(-4.1, -.6), Q.uniform(-9.4, -4.5), Q.uniform(-13, -10))); z = -.185 if -9.6 < b < -4.4 else .012
     t = Q.uniform(0, 6.28); l = Q.uniform(.04, .09); d = Vector((math.cos(t), math.sin(t), 0)) * l; e = Vector((-d.y, d.x, 0)) * .45; p = Vector((a, b, z)); add(Q.choice(('fol', 'fol2')), [p - d, p + e + Vector((0, 0, .02)), p + d, p - e], [(0, 1, 2, 3)])
 K = int(sys.argv[1]) if len(sys.argv) > 1 else 150
-name = 'drought'
+name = 'dry' if os.environ.get('NOPROPS') else 'drought'
 if len(sys.argv) > 5:   # x0 y0 x1 y1 in pixels: re-render only that rectangle
     a0, b0, a1, b1 = map(int, sys.argv[2:6]); g = sc.render; g.use_border = True; name = 'drought-patch'
     g.border_min_x, g.border_max_x, g.border_min_y, g.border_max_y = a0 / (24 * K), a1 / (24 * K), 1 - b1 / (15 * K), 1 - b0 / (15 * K)

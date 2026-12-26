@@ -1,12 +1,19 @@
 """Pack rendered frames into web sheets: public/art/*.webp + src/street/art.json. Run post.py on every frame first."""
 import json, os, sys
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from nuat_track import POSES
 D = os.path.join(os.environ['ART_OUT'], ''); ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT = ROOT + '/public/art/'
 meta = {'ppu': 150, 'sheets': {}, 'nuatPoses': [[round(a, 2) for a in p[:3]] + [p[3]] for p in POSES]}
 bg = Image.open(D + 'scene.png').convert('RGB'); bg.save(OUT + 'scene.webp', quality=88, method=6); meta['scene'] = {'w': bg.width, 'h': bg.height}
+# drought: one plate to fade in, and the things people put out, cut from the full drought picture
+dry = Image.open(D + 'dry.png').convert('RGB'); dry.save(OUT + 'dry.webp', quality=88, method=6); full = Image.open(D + 'drought.png').convert('RGB')
+d = np.abs(np.asarray(full, float) - np.asarray(dry, float)).max(2); meta['props'] = {}
+for name, at, (x0, y0, x1, y1) in (('video', .3, (1440, 480, 2140, 1360)), ('tank', .45, (420, 1580, 1260, 2060)), ('tape', .6, (0, 720, 420, 1600)), ('salon', .75, (2300, 80, 3000, 1000)), ('fry', .85, (3100, 0, 3600, 620))):
+    m = Image.fromarray(((d[y0:y1, x0:x1] > 9) * 255).astype('uint8')).filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
+    im = full.crop((x0, y0, x1, y1)).convert('RGBA'); im.putalpha(m); b = m.getbbox()
+    im.crop(b).save(OUT + f'prop_{name}.webp', quality=88, method=6, alpha_quality=95); meta['props'][name] = dict(at=at, x=x0 + b[0], y=y0 + b[1], w=b[2] - b[0], h=b[3] - b[1])
 for name, n in dict(win=24, win_back=24, win_stand=1, stall=30, nuat=len(POSES), tuk_blue=10, tuk_green=10).items():
     fr = [Image.open(f'{D}{name}-{i:02d}.png').convert('RGBA') for i in range(n)]
     a = np.max([np.asarray(f)[..., 3] for f in fr], 0) > 2; ys, xs = np.where(a); x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1; w, h = int(x1 - x0), int(y1 - y0)

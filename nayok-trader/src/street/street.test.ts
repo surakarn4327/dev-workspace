@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { clampView, project, SCENE_H, SCENE_W, toScene, toScreen, zoomAt } from './iso.ts';
 import { Street } from './street.ts';
+import { PROPS, propAlpha } from './draw.ts';
 import { Deck, PEOPLE } from './talk.ts';
 import art from './art.json';
 
@@ -69,6 +70,27 @@ describe('street', () => {
     s.talking = null;
     run(s, 1);
     expect(s.sprites()[0]!.frame).not.toBe(19);
+  });
+});
+
+describe('weather', () => {
+  it('dries slowly, stops where the vault says, and rains only on the way back', () => {
+    const s = new Street();
+    s.droughtGoal = 0.8;
+    run(s, 0.5);
+    expect(s.drought).toBeLessThan(0.8);
+    run(s, 3, () => expect(s.rain).toBe(0));
+    expect(s.drought).toBeCloseTo(0.8);
+    s.droughtGoal = 0;
+    run(s, 1);
+    expect(s.rain).toBeGreaterThan(0.9);
+    run(s, 8);
+    expect(s.drought).toBeCloseTo(0);
+    expect(s.rain).toBe(0);
+  });
+  it('puts the props out one at a time', () => {
+    const out = (d: number): number => PROPS.filter((p) => propAlpha(p, d) === 1).length;
+    expect([0, 0.4, 0.55, 0.7, 0.8, 1].map(out)).toEqual([0, 1, 2, 3, 4, 5]);
   });
 });
 
