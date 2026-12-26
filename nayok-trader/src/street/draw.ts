@@ -1,11 +1,15 @@
 import art from './art.json' with { type: 'json' };
+import { BOX, type FigurePainter } from './figure.ts';
 import { SCENE_H, SCENE_W, type View } from './iso.ts';
-import type { SheetName, Sprite, Street } from './street.ts';
+import { riderBones } from './rider.ts';
+import type { Figure, SheetName, Sprite, Street } from './street.ts';
 
 export type PropName = keyof typeof art.props;
 export type ImageName = SheetName | 'scene' | 'dry' | `prop_${PropName}`;
 export const PROPS = Object.keys(art.props) as PropName[];
 export type Images = Record<ImageName | 'smoke' | 'steam', CanvasImageSource> & { stage: CanvasRenderingContext2D };
+/** Live 3D drawing: the painter and the WebGL canvas it leaves its picture on. */
+export interface Live { painter: FigurePainter; canvas: CanvasImageSource & { height: number } }
 
 /** Soft round puff, drawn once and scaled for every smoke particle. */
 export function paintPuff(ctx: CanvasRenderingContext2D, size: number, rgb: string): void {
@@ -32,6 +36,12 @@ function stall(ctx: CanvasRenderingContext2D, images: Images, s: Sprite): void {
   g.clearRect(x, y, m.w, m.h);
   g.drawImage(images.cook, (s.frame % m.cols) * (m.w + 2) + 1, Math.floor(s.frame / m.cols) * (m.h + 2) + 1, m.w, m.h, x, y, m.w, m.h);
   ctx.drawImage(g.canvas, s.at.x + base.ox, s.at.y + base.oy);
+}
+
+function figure(ctx: CanvasRenderingContext2D, live: Live, f: Figure, density: number): void {
+  const { w, h } = live.painter.paint(riderBones(f.pose), density);
+  // WebGL counts rows from the bottom.
+  ctx.drawImage(live.canvas, 0, live.canvas.height - h, w, h, f.at.x + BOX.x, f.at.y + BOX.y, BOX.w, BOX.h);
 }
 
 function puffs(ctx: CanvasRenderingContext2D, images: Images, street: Street, steam: boolean): void {
@@ -82,7 +92,7 @@ function rain(ctx: CanvasRenderingContext2D, street: Street, w: number, h: numbe
 }
 
 /** w and h are CSS pixels. */
-export function draw(ctx: CanvasRenderingContext2D, images: Images, street: Street, v: View, w: number, h: number, dpr: number): void {
+export function draw(ctx: CanvasRenderingContext2D, images: Images, live: Live | null, street: Street, v: View, w: number, h: number, dpr: number): void {
   const k = v.zoom * dpr;
   ctx.setTransform(k, 0, 0, k, (w / 2) * dpr - v.x * k, (h / 2) * dpr - v.y * k);
   ctx.imageSmoothingQuality = 'high';
@@ -91,6 +101,8 @@ export function draw(ctx: CanvasRenderingContext2D, images: Images, street: Stre
   if (cart) stall(ctx, images, cart);
   puffs(ctx, images, street, true);
   for (const s of others) sprite(ctx, images, s);
+  const rider = street.figure();
+  if (rider && live) figure(ctx, live, rider, Math.min(2, Math.max(0.75, Math.ceil(k * 4) / 4)));
   puffs(ctx, images, street, false);
   for (const s of street.vehicleSprites()) sprite(ctx, images, s);
   if (street.rain > 0) rain(ctx, street, w, h, dpr);

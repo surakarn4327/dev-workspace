@@ -79,7 +79,7 @@ describe('street', () => {
     const s = new Street(), who = ['win', 'nuat', 'somsri', null] as const;
     const gap = (a: number, b: number, n: number): number => Math.min(Math.abs(a - b), n - Math.abs(a - b));
     const { looks, sips } = art.nuat;
-    let before = s.sprites();
+    let before = s.sprites(), last = s.figure();
     for (let i = 0; i < 60 * 240; i++) {
       if (i % 170 === 0) { const id = who[(i / 170) % 4]!; s.talking = id ? { kind: 'person', id } : null; }
       s.update(1 / 60);
@@ -88,15 +88,14 @@ describe('street', () => {
       const a = now[1]!.frame, b = before[1]!.frame;
       if (a < looks && b < looks) expect(Math.abs(a - b)).toBeLessThanOrEqual(3);
       if (a >= looks && b >= looks && a < looks + sips && b < looks + sips) expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
-      const p = now[2], q = before[2];
-      // Frames 23 and 47 of the turn are the same standing picture, reached from either side.
-      if (p && q && p.sheet === q.sheet) expect(p.sheet === 'win_turn' ? Math.abs((p.frame % 24) - (q.frame % 24)) : gap(p.frame, q.frame, 60)).toBeLessThanOrEqual(2);
-      // Walking and turning only ever meet at the shared pose.
-      if (p && q && p.sheet !== q.sheet && [p.sheet, q.sheet].includes('win_turn')) {
-        const walk = p.sheet === 'win_turn' ? q : p, turn = p.sheet === 'win_turn' ? p : q;
-        expect(Math.abs(walk.frame - 18)).toBeLessThanOrEqual(2);
-        expect(turn.frame % 24).toBeLessThanOrEqual(2);
+      const rider = s.figure();
+      if (rider && last) {
+        expect(Math.hypot(rider.at.x - last.at.x, rider.at.y - last.at.y)).toBeLessThan(6);
+        // Only a full turn may be fast; while walking or standing the heading is fixed.
+        expect(Math.abs(rider.pose.stand - last.pose.stand)).toBeLessThan(0.08);
+        if (rider.pose.stand === 0 && last.pose.stand === 0) expect(gap(rider.pose.stride * 60, last.pose.stride * 60, 60)).toBeLessThan(1.01);
       }
+      last = rider;
       before = now;
     }
   });

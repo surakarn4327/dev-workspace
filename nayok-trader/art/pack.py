@@ -15,7 +15,7 @@ for name, at, (x0, y0, x1, y1) in (('video', .3, (1440, 480, 2140, 1360)), ('tan
     m = Image.fromarray(((d[y0:y1, x0:x1] > 9) * 255).astype('uint8')).filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
     im = full.crop((x0, y0, x1, y1)).convert('RGBA'); im.putalpha(m); b = m.getbbox()
     im.crop(b).save(OUT + f'prop_{name}.webp', quality=88, method=6, alpha_quality=95); meta['props'][name] = dict(at=at, x=x0 + b[0], y=y0 + b[1], w=b[2] - b[0], h=b[3] - b[1])
-for name, n in dict(win=60, win_back=60, win_turn=48, stall=1, cook=len(meta['cookPhases']), nuat=len(POSES), tuk_blue=10, tuk_green=10).items():
+for name, n in dict(stall=1, cook=len(meta['cookPhases']), nuat=len(POSES), tuk_blue=10, tuk_green=10).items():
     fr = [Image.open(f'{D}{name}-{i:02d}.png').convert('RGBA') for i in range(n)]
     a = np.max([np.asarray(f)[..., 3] for f in fr], 0) > 2; ys, xs = np.where(a); x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
     if name == 'cook': x0, y0, x1, y1 = MOVES

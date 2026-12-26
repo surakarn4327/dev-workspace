@@ -1,5 +1,6 @@
 import art from './art.json' with { type: 'json' };
 import { PPU, project, type Point } from './iso.ts';
+import type { RiderPose } from './rider.ts';
 import type { PersonId } from './talk.ts';
 
 export type SheetName = keyof typeof art.sheets;
@@ -11,6 +12,8 @@ export interface Sprite {
   breath?: number;
   foot?: number;
 }
+/** Everyone drawn as a live 3D figure instead of a picture. `at` is where the feet are. */
+export interface Figure { pose: RiderPose; at: Point }
 export type VehicleKind = 'tuk_blue' | 'tuk_green';
 export type Target = { kind: 'person'; id: PersonId } | { kind: 'vehicle'; id: number } | { kind: 'dog' };
 
@@ -36,7 +39,6 @@ const LOOK_UP = 0.835;
 /** Walk phase where the feet pass each other: the only moment the rider can stop or set off without a jump. */
 const FEET_PASS = 0.3;
 const TURN_SECONDS = 0.4;
-const TURN_FRAMES = 24;
 
 const smooth = (x: number): number => x * x * (3 - 2 * x);
 const toward = (x: number, goal: number, step: number): number => x + Math.max(-step, Math.min(step, goal - x));
@@ -64,7 +66,7 @@ export class Street {
   vehicles: Vehicle[] = [];
   puffs: Puff[] = [];
   /** `stand`: 0 walking, 1 standing, between = turning. `facing` is the walk he turns from or into. */
-  win = { x: 0.4, state: 'back' as WinState, facing: 'back' as 'out' | 'back', timer: 0, stride: 0, stand: 0 };
+  win = { x: 0.4, state: 'back' as WinState, facing: 'back' as 'out' | 'back', timer: 0, stride: 0, stand: 0, look: 0 };
   private cook = 0;
   private cookHeld = 0;
   private nuat = { look: art.nuat.rest, speed: 0, sip: 0, blink: false, nextBlink: 2, nextSip: 7, sipping: 0 };
@@ -96,6 +98,9 @@ export class Street {
 
   private updateWin(dt: number): void {
     const w = this.win, talking = this.isTalkingTo('win');
+    // Standing around he glances up and down the street; in a conversation he looks at you.
+    const glance = w.state === 'wait' && w.stand === 1 && !talking ? 0.55 * Math.sin(this.time * 0.5) * Math.max(0, Math.sin(this.time * 0.23)) : 0;
+    w.look += (glance - w.look) * (1 - Math.exp(-dt * 5));
     if (w.state === 'gone') {
       w.timer -= dt;
       if (w.timer <= 0) { w.state = w.facing = 'back'; }
@@ -197,19 +202,25 @@ export class Street {
     return (after < 0 ? art.cookPhases.length : after) - 1;
   }
 
-  /** Back-to-front. Lanes never cross, so the order is fixed. */
+  /** Back-to-front, all behind the rider. */
   sprites(): Sprite[] {
-    const w = this.win, chest = (offset: number): number => 0.006 * Math.sin((this.time * 2 * Math.PI) / 3.4 + offset), down = (lift: number): number => lift * 0.866 * PPU;
+    const chest = 0.006 * Math.sin((this.time * 2 * Math.PI) / 3.4);
     const out: Sprite[] = [
       { sheet: 'cook', frame: this.cookFrame(), at: project(STALL.x, STALL.y, 1.3) },
-      { sheet: 'nuat', frame: this.nuatFrame(), at: project(NUAT.x, NUAT.y, 0.7), breath: chest(0), foot: down(0.7) },
+      { sheet: 'nuat', frame: this.nuatFrame(), at: project(NUAT.x, NUAT.y, 0.7), breath: chest, foot: 0.7 * 0.866 * PPU },
     ];
-    if (w.state !== 'gone') {
-      const at = project(w.x, WIN_Y, 0.95 + roadStep(w.x)), foot = down(0.95), back = w.facing === 'back';
-      if (w.stand > 0) out.push({ sheet: 'win_turn', frame: (back ? TURN_FRAMES : 0) + Math.round(w.stand * (TURN_FRAMES - 1)), at, breath: chest(2) * smooth(w.stand), foot });
-      else out.push({ sheet: back ? 'win_back' : 'win', frame: Math.floor(w.stride * 60 + 1e-6) % 60, at });
-    }
     return out;
+  }
+
+  /** The rider, or null while he is away on a trip. */
+  figure(): Figure | null {
+    const w = this.win;
+    if (w.state === 'gone') return null;
+    const e = smooth(w.stand), from = w.facing === 'back' ? 270 : 90;
+    return {
+      pose: { stride: w.stride, stand: e, heading: ((from + (150 - from) * e) * Math.PI) / 180, look: w.look, breath: e * Math.sin((this.time * 2 * Math.PI) / 3.4) },
+      at: project(w.x, WIN_Y, roadStep(w.x)),
+    };
   }
 
   vehicleSprites(): Sprite[] {

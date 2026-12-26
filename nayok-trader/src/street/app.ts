@@ -1,5 +1,7 @@
 import art from './art.json' with { type: 'json' };
-import { draw, paintPuff, PROPS, STAGE, type ImageName, type Images } from './draw.ts';
+import riderMesh from './win.bin?inline';
+import { draw, paintPuff, PROPS, STAGE, type ImageName, type Images, type Live } from './draw.ts';
+import { BOX, FigurePainter } from './figure.ts';
 import { clampView, project, toScene, toScreen, zoomAt, type Point, type View } from './iso.ts';
 import { Street, type SheetName, type Target } from './street.ts';
 import { Deck, DOG_LINES, DRIVER_SHOUTS, DRY_DOG_LINES, PEOPLE, type PersonId, type Talk } from './talk.ts';
@@ -35,12 +37,25 @@ async function loadImages(progress: (part: number) => void): Promise<Images> {
   return { ...Object.fromEntries(entries), stage: stage.getContext('2d')!, smoke: puff('158,156,148'), steam: puff('237,235,227') } as Images;
 }
 
+async function loadRider(): Promise<Live> {
+  const skin = new Image();
+  skin.src = `${import.meta.env.BASE_URL}art/win_skin.webp`;
+  await skin.decode();
+  const data = Uint8Array.from(atob(riderMesh.slice(riderMesh.indexOf(',') + 1)), (c) => c.charCodeAt(0)).buffer;
+  const canvas = document.createElement('canvas');
+  canvas.width = BOX.w * 2;
+  canvas.height = BOX.h * 2;
+  const gl = canvas.getContext('webgl', { alpha: true, antialias: false, depth: false });
+  if (!gl) throw new Error('no WebGL');
+  return { canvas, painter: new FigurePainter(gl, { data, skin }) };
+}
+
 export async function start(): Promise<void> {
   const canvas = $<HTMLCanvasElement>('#street'), loading = $('#loading'), bubble = $('#bubble'), hint = $('#hint');
   const ctx = canvas.getContext('2d')!;
-  let images: Images;
+  let images: Images, live: Live | null;
   try {
-    images = await loadImages((p) => { loading.querySelector('progress')!.value = p; });
+    [images, live] = await Promise.all([loadImages((p) => { loading.querySelector('progress')!.value = p; }), loadRider().catch((e: unknown) => { console.error(e); return null; })]);
   } catch {
     const again = el('button', 'ลองใหม่');
     again.onclick = () => location.reload();
@@ -205,7 +220,7 @@ export async function start(): Promise<void> {
       view = clampView({ ...view, x: view.x + (goal.x - view.x) * k, y: view.y + (goal.y - view.y) * k }, w, h);
       if (Math.hypot(goal.x - view.x, goal.y - view.y) < 0.5) glide = null;
     }
-    draw(ctx, images, street, view, w, h, dpr);
+    draw(ctx, images, live, street, view, w, h, dpr);
     if (bubbleFor) {
       if (closeAt && street.time > closeAt) close();
       else placeBubble();
