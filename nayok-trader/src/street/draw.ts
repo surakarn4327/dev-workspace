@@ -5,7 +5,7 @@ import type { SheetName, Sprite, Street } from './street.ts';
 export type PropName = keyof typeof art.props;
 export type ImageName = SheetName | 'scene' | 'dry' | `prop_${PropName}`;
 export const PROPS = Object.keys(art.props) as PropName[];
-export type Images = Record<ImageName | 'smoke' | 'steam', CanvasImageSource>;
+export type Images = Record<ImageName | 'smoke' | 'steam', CanvasImageSource> & { stage: CanvasRenderingContext2D };
 
 /** Soft round puff, drawn once and scaled for every smoke particle. */
 export function paintPuff(ctx: CanvasRenderingContext2D, size: number, rgb: string): void {
@@ -18,7 +18,20 @@ export function paintPuff(ctx: CanvasRenderingContext2D, size: number, rgb: stri
 function sprite(ctx: CanvasRenderingContext2D, images: Images, s: Sprite): void {
   const m = art.sheets[s.sheet];
   const sx = (s.frame % m.cols) * (m.w + 2) + 1, sy = Math.floor(s.frame / m.cols) * (m.h + 2) + 1;
-  ctx.drawImage(images[s.sheet], sx, sy, m.w, m.h, s.at.x + m.ox, s.at.y + m.oy, m.w, m.h);
+  const tall = 1 + (s.breath ?? 0), foot = s.foot ?? 0;
+  ctx.drawImage(images[s.sheet], sx, sy, m.w, m.h, s.at.x + m.ox, s.at.y + foot + (m.oy - foot) * tall, m.w, m.h * tall);
+}
+
+/** Size of the off-screen canvas where the still cart and the cooking seller are put together, pixel on pixel. */
+export const STAGE = { w: art.sheets.stall.w, h: art.sheets.stall.h };
+
+function stall(ctx: CanvasRenderingContext2D, images: Images, s: Sprite): void {
+  const base = art.sheets.stall, m = art.sheets.cook, x = m.ox - base.ox, y = m.oy - base.oy, g = images.stage;
+  g.clearRect(0, 0, base.w, base.h);
+  g.drawImage(images.stall, 1, 1, base.w, base.h, 0, 0, base.w, base.h);
+  g.clearRect(x, y, m.w, m.h);
+  g.drawImage(images.cook, (s.frame % m.cols) * (m.w + 2) + 1, Math.floor(s.frame / m.cols) * (m.h + 2) + 1, m.w, m.h, x, y, m.w, m.h);
+  ctx.drawImage(g.canvas, s.at.x + base.ox, s.at.y + base.oy);
 }
 
 function puffs(ctx: CanvasRenderingContext2D, images: Images, street: Street, steam: boolean): void {
@@ -74,8 +87,8 @@ export function draw(ctx: CanvasRenderingContext2D, images: Images, street: Stre
   ctx.setTransform(k, 0, 0, k, (w / 2) * dpr - v.x * k, (h / 2) * dpr - v.y * k);
   ctx.imageSmoothingQuality = 'high';
   ground(ctx, images, street.drought);
-  const [stall, ...others] = street.sprites();
-  if (stall) sprite(ctx, images, stall);
+  const [cart, ...others] = street.sprites();
+  if (cart) stall(ctx, images, cart);
   puffs(ctx, images, street, true);
   for (const s of others) sprite(ctx, images, s);
   puffs(ctx, images, street, false);

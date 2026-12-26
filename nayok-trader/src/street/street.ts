@@ -3,7 +3,14 @@ import { PPU, project, type Point } from './iso.ts';
 import type { PersonId } from './talk.ts';
 
 export type SheetName = keyof typeof art.sheets;
-export interface Sprite { sheet: SheetName; frame: number; at: Point }
+export interface Sprite {
+  sheet: SheetName;
+  frame: number;
+  at: Point;
+  /** Breathing: how much taller than the picture, stretched up from `foot` pixels below `at`. */
+  breath?: number;
+  foot?: number;
+}
 export type VehicleKind = 'tuk_blue' | 'tuk_green';
 export type Target = { kind: 'person'; id: PersonId } | { kind: 'vehicle'; id: number } | { kind: 'dog' };
 
@@ -23,8 +30,16 @@ const LANES = {
   tuk_green: { y: -5.7, dir: 1, from: -17, to: 26 },
   tuk_blue: { y: -8.2, dir: -1, from: 23, to: -18 },
 } as const;
-/** Cooking frames where Pa Somsri looks up at the street. */
-const LOOK_UP = 19;
+/** Seconds per cooking loop, and the phase where Pa Somsri holds the basket up and looks at the street. */
+const COOK = 3;
+const LOOK_UP = 0.835;
+/** Walk phase where the feet pass each other: the only moment the rider can stop or set off without a jump. */
+const FEET_PASS = 0.3;
+const TURN_SECONDS = 0.4;
+const TURN_FRAMES = 24;
+
+const smooth = (x: number): number => x * x * (3 - 2 * x);
+const toward = (x: number, goal: number, step: number): number => x + Math.max(-step, Math.min(step, goal - x));
 
 export interface Vehicle { id: number; kind: VehicleKind; x: number; puffIn: number }
 export interface Puff { x: number; y: number; age: number; life: number; r0: number; r1: number; rise: number; drift: number; alpha: number; steam: boolean }
@@ -48,9 +63,11 @@ export class Street {
   talking: Target | null = null;
   vehicles: Vehicle[] = [];
   puffs: Puff[] = [];
-  win = { x: 0.4, state: 'back' as WinState, timer: 0, stride: 0 };
+  /** `stand`: 0 walking, 1 standing, between = turning. `facing` is the walk he turns from or into. */
+  win = { x: 0.4, state: 'back' as WinState, facing: 'back' as 'out' | 'back', timer: 0, stride: 0, stand: 0 };
   private cook = 0;
-  private nuat = { look: -0.3, tilt: -0.06, sip: 0, blink: 0, nextBlink: 2, nextSip: 7, sipping: 0 };
+  private cookHeld = 0;
+  private nuat = { look: art.nuat.rest, speed: 0, sip: 0, blink: false, nextBlink: 2, nextSip: 7, sipping: 0 };
   private spawn: Record<VehicleKind, number> = { tuk_green: 1.5, tuk_blue: 4 };
   private steamIn = 0;
   private nextId = 1;
@@ -78,51 +95,69 @@ export class Street {
   }
 
   private updateWin(dt: number): void {
-    const w = this.win;
-    if (this.isTalkingTo('win')) return;
-    if (w.state === 'wait' || w.state === 'gone') {
+    const w = this.win, talking = this.isTalkingTo('win');
+    if (w.state === 'gone') {
       w.timer -= dt;
-      if (w.timer <= 0) w.state = w.state === 'wait' ? 'out' : 'back';
+      if (w.timer <= 0) { w.state = w.facing = 'back'; }
       return;
     }
-    const step = WALK * dt * (w.state === 'out' ? -1 : 1);
-    w.x += step;
-    w.stride = (w.stride + dt * 24) % 24;
-    if (w.state === 'out' && w.x <= AWAY) { w.state = 'gone'; w.timer = 4 + this.random() * 6; }
-    if (w.state === 'back' && w.x >= RANK) { w.x = RANK; w.state = 'wait'; w.timer = 14 + this.random() * 12; }
+    if (w.state === 'wait' && !talking && (w.timer -= dt) <= 0) w.state = w.facing = 'out';
+    const rest = talking || w.state === 'wait';
+    if (w.stand > 0) {
+      w.stand = toward(w.stand, rest ? 1 : 0, dt / TURN_SECONDS);
+      return;
+    }
+    const next = w.stride + dt, passing = w.stride < FEET_PASS && next >= FEET_PASS;
+    w.x += WALK * dt * (w.facing === 'out' ? -1 : 1);
+    w.stride = next % 1;
+    if (w.state === 'out' && w.x <= AWAY) { w.state = 'gone'; w.timer = 4 + this.random() * 6; return; }
+    if (!passing) return;
+    // One stride covers about a metre, so he stops within half a metre of the rank.
+    if (w.state === 'back' && w.x >= RANK - 0.55) { w.state = 'wait'; w.timer = 14 + this.random() * 12; }
+    if (talking || w.state === 'wait') { w.stride = FEET_PASS; w.stand = 0.001; }
   }
 
   private updateNuat(dt: number): void {
-    const n = this.nuat, w = this.win;
-    const dx = w.x - NUAT.x, walking = w.state === 'out' || w.state === 'back';
-    let look = -0.3;
-    if (this.isTalkingTo('nuat')) look = -0.08;
+    const n = this.nuat, w = this.win, { rest, talk } = art.nuat;
+    const dx = w.x - NUAT.x, walking = w.stand === 0 && w.state !== 'gone', talking = this.isTalkingTo('nuat');
+    let goal = rest;
+    if (talking) goal = talk;
     else if (walking && Math.abs(dx) < 5) {
       const a = (140 * Math.PI) / 180, dy = WIN_Y - NUAT.y;
       const lx = dx * Math.cos(a) + dy * Math.sin(a), ly = -dx * Math.sin(a) + dy * Math.cos(a);
-      look = Math.max(-1, Math.min(0.8, Math.atan2(-lx, ly)));
-    } else if (n.sipping > 0) look = 0;
-    n.look += Math.max(-1.6 * dt, Math.min(1.6 * dt, look - n.look));
+      goal = Math.max(-0.6, Math.min(0.8, Math.atan2(-lx, ly)));
+    }
     n.nextSip -= dt;
-    if (n.nextSip <= 0 && !walking && !this.isTalkingTo('nuat')) { n.sipping = 1.8; n.nextSip = 9 + this.random() * 9; }
-    n.sipping = this.isTalkingTo('nuat') ? 0 : Math.max(0, n.sipping - dt);
-    n.sip += Math.max(-2 * dt, Math.min(2 * dt, (n.sipping > 0 ? 1 : 0) - n.sip));
+    const resting = Math.abs(n.look - rest) < 0.02 && Math.abs(n.speed) < 0.1;
+    if (n.nextSip <= 0 && !walking && !talking && resting) { n.sipping = 1.8; n.nextSip = 9 + this.random() * 9; }
+    n.sipping = talking ? 0 : Math.max(0, n.sipping - dt);
+    n.sip = toward(n.sip, n.sipping > 0 ? 1 : 0, dt / 0.55);
+    if (n.sip > 0) {
+      // The sip frames carry the head with them, starting and ending at the resting look.
+      n.look = rest; n.speed = 0;
+    } else {
+      n.speed += (36 * (goal - n.look) - 12 * n.speed) * dt;
+      n.look += n.speed * dt;
+    }
     n.nextBlink -= dt;
-    n.blink = n.nextBlink < 0.13 ? 1 : 0;
+    n.blink = n.nextBlink < 0.13;
     if (n.nextBlink <= 0) n.nextBlink = 1.8 + this.random() * 3;
   }
 
   private updateCook(dt: number): void {
-    const next = this.cook + dt * 12;
-    if (this.isTalkingTo('somsri')) {
-      // Finish the current move, then hold the basket up and look at the visitor.
-      const gap = (LOOK_UP - this.cook + 30) % 30;
-      this.cook = gap <= dt * 12 ? LOOK_UP : next % 30;
-    } else this.cook = next % 30;
+    const next = this.cook + dt / COOK;
+    if (this.isTalkingTo('somsri') && (this.cookHeld > 0 || (this.cook < LOOK_UP && next >= LOOK_UP))) {
+      // Finish the current move, then keep the basket up, bobbing a little.
+      this.cookHeld += dt;
+      this.cook = LOOK_UP + 0.0125 * (1 - Math.cos(this.cookHeld * 2.2));
+    } else {
+      this.cookHeld = 0;
+      this.cook = next % 1;
+    }
     this.steamIn -= dt;
     if (this.steamIn <= 0) {
       this.steamIn = 0.083;
-      const lifted = this.cook > 14 && this.cook < 26, p = project(POT.x, POT.y, POT.z), j = this.random() * 2 - 1;
+      const lifted = this.cook > 0.47 && this.cook < 0.87, p = project(POT.x, POT.y, POT.z), j = this.random() * 2 - 1;
       this.puffs.push({ x: p.x + j * 6, y: p.y, age: 0, life: 1.8, r0: 9, r1: 39, rise: 123, drift: -24 + j * 14, alpha: lifted ? 0.6 : 0.38, steam: true });
     }
   }
@@ -148,27 +183,31 @@ export class Street {
     this.vehicles = this.vehicles.filter((v) => (LANES[v.kind].dir > 0 ? v.x < LANES[v.kind].to : v.x > LANES[v.kind].to));
   }
 
-  /** Closest rendered pose for Lung Nuat. */
   private nuatFrame(): number {
-    const n = this.nuat;
-    let best = 0, score = Infinity;
-    art.nuatPoses.forEach((p, i) => {
-      const [look = 0, , sip = 0, blink = 0] = p;
-      const s = Math.abs(look - n.look) + 3 * Math.abs(sip - n.sip) + (blink === n.blink ? 0 : 0.12);
-      if (s < score) { score = s; best = i; }
-    });
-    return best;
+    const n = this.nuat, { look0, step, looks, sips, rest, talk } = art.nuat, blinks = looks + sips;
+    if (n.sip > 0) return n.blink && n.sip === 1 ? blinks + 2 : looks + Math.round(n.sip * (sips - 1));
+    // He only blinks while his head is still, where a closed-eyes picture exists.
+    if (n.blink && Math.abs(n.look - rest) < 0.013) return blinks;
+    if (n.blink && Math.abs(n.look - talk) < 0.013) return blinks + 1;
+    return Math.max(0, Math.min(looks - 1, Math.round((n.look - look0) / step)));
+  }
+
+  private cookFrame(): number {
+    const after = art.cookPhases.findIndex((p) => p > this.cook);
+    return (after < 0 ? art.cookPhases.length : after) - 1;
   }
 
   /** Back-to-front. Lanes never cross, so the order is fixed. */
   sprites(): Sprite[] {
-    const w = this.win, out: Sprite[] = [
-      { sheet: 'stall', frame: Math.floor(this.cook) % 30, at: project(STALL.x, STALL.y, 1.3) },
-      { sheet: 'nuat', frame: this.nuatFrame(), at: project(NUAT.x, NUAT.y, 0.7) },
+    const w = this.win, chest = (offset: number): number => 0.006 * Math.sin((this.time * 2 * Math.PI) / 3.4 + offset), down = (lift: number): number => lift * 0.866 * PPU;
+    const out: Sprite[] = [
+      { sheet: 'cook', frame: this.cookFrame(), at: project(STALL.x, STALL.y, 1.3) },
+      { sheet: 'nuat', frame: this.nuatFrame(), at: project(NUAT.x, NUAT.y, 0.7), breath: chest(0), foot: down(0.7) },
     ];
     if (w.state !== 'gone') {
-      const still = w.state === 'wait' || this.isTalkingTo('win');
-      out.push({ sheet: still ? 'win_stand' : w.state === 'out' ? 'win' : 'win_back', frame: still ? 0 : Math.floor(w.stride) % 24, at: project(w.x, WIN_Y, 0.95 + roadStep(w.x)) });
+      const at = project(w.x, WIN_Y, 0.95 + roadStep(w.x)), foot = down(0.95), back = w.facing === 'back';
+      if (w.stand > 0) out.push({ sheet: 'win_turn', frame: (back ? TURN_FRAMES : 0) + Math.round(w.stand * (TURN_FRAMES - 1)), at, breath: chest(2) * smooth(w.stand), foot });
+      else out.push({ sheet: back ? 'win_back' : 'win', frame: Math.floor(w.stride * 60 + 1e-6) % 60, at });
     }
     return out;
   }

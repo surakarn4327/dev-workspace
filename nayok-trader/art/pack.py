@@ -3,9 +3,10 @@ import json, os, sys
 import numpy as np
 from PIL import Image, ImageFilter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from nuat_track import POSES
+from nuat_track import LOOK0, LOOKS, POSES, REST, SIPS, STEP, TALK
 D = os.path.join(os.environ['ART_OUT'], ''); ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT = ROOT + '/public/art/'
-meta = {'ppu': 150, 'sheets': {}, 'nuatPoses': [[round(a, 2) for a in p[:3]] + [p[3]] for p in POSES]}
+meta = {'ppu': 150, 'sheets': {}, 'cookPhases': json.load(open(D + 'cook.json')), 'nuat': dict(look0=LOOK0, step=STEP, looks=LOOKS, sips=SIPS, rest=REST, talk=TALK)}
+MOVES = (140, 275, 365, 440)                                    # the only part of the stall picture that changes while she cooks
 bg = Image.open(D + 'scene.png').convert('RGB'); bg.save(OUT + 'scene.webp', quality=88, method=6); meta['scene'] = {'w': bg.width, 'h': bg.height}
 # drought: one plate to fade in, and the things people put out, cut from the full drought picture
 dry = Image.open(D + 'dry.png').convert('RGB'); dry.save(OUT + 'dry.webp', quality=88, method=6); full = Image.open(D + 'drought.png').convert('RGB')
@@ -14,9 +15,11 @@ for name, at, (x0, y0, x1, y1) in (('video', .3, (1440, 480, 2140, 1360)), ('tan
     m = Image.fromarray(((d[y0:y1, x0:x1] > 9) * 255).astype('uint8')).filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
     im = full.crop((x0, y0, x1, y1)).convert('RGBA'); im.putalpha(m); b = m.getbbox()
     im.crop(b).save(OUT + f'prop_{name}.webp', quality=88, method=6, alpha_quality=95); meta['props'][name] = dict(at=at, x=x0 + b[0], y=y0 + b[1], w=b[2] - b[0], h=b[3] - b[1])
-for name, n in dict(win=24, win_back=24, win_stand=1, stall=30, nuat=len(POSES), tuk_blue=10, tuk_green=10).items():
+for name, n in dict(win=60, win_back=60, win_turn=48, stall=1, cook=len(meta['cookPhases']), nuat=len(POSES), tuk_blue=10, tuk_green=10).items():
     fr = [Image.open(f'{D}{name}-{i:02d}.png').convert('RGBA') for i in range(n)]
-    a = np.max([np.asarray(f)[..., 3] for f in fr], 0) > 2; ys, xs = np.where(a); x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1; w, h = int(x1 - x0), int(y1 - y0)
+    a = np.max([np.asarray(f)[..., 3] for f in fr], 0) > 2; ys, xs = np.where(a); x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+    if name == 'cook': x0, y0, x1, y1 = MOVES
+    w, h = int(x1 - x0), int(y1 - y0)
     cols = min(n, max(1, 3600 // (w + 2))); sheet = Image.new('RGBA', (cols * (w + 2), -(-n // cols) * (h + 2)))
     for i, f in enumerate(fr): sheet.paste(f.crop((x0, y0, x1, y1)), (i % cols * (w + 2) + 1, i // cols * (h + 2) + 1))
     sheet.save(OUT + name + '.webp', quality=88, method=6, alpha_quality=95)

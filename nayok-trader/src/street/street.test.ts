@@ -60,16 +60,44 @@ describe('street', () => {
     const s = new Street();
     run(s, 0.5);
     s.talking = { kind: 'person', id: 'win' };
+    run(s, 2);
     const x = s.win.x;
+    expect(s.win.stand).toBe(1);
     run(s, 2);
     expect(s.win.x).toBe(x);
-    expect(s.sprites().at(-1)!.sheet).toBe('win_stand');
     s.talking = { kind: 'person', id: 'somsri' };
-    run(s, 4);
-    expect(s.sprites()[0]!.frame).toBe(19);
+    run(s, 4, () => undefined);
+    const held = new Set<number>();
+    run(s, 3, () => held.add(s.sprites()[0]!.frame));
     s.talking = null;
-    run(s, 1);
-    expect(s.sprites()[0]!.frame).not.toBe(19);
+    const free = new Set<number>();
+    run(s, 3, () => free.add(s.sprites()[0]!.frame));
+    expect(held.size).toBeLessThan(8);
+    expect(free.size).toBeGreaterThan(60);
+  });
+  it('never skips a pose at 60 pictures a second, whoever is talked to', () => {
+    const s = new Street(), who = ['win', 'nuat', 'somsri', null] as const;
+    const gap = (a: number, b: number, n: number): number => Math.min(Math.abs(a - b), n - Math.abs(a - b));
+    const { looks, sips } = art.nuat;
+    let before = s.sprites();
+    for (let i = 0; i < 60 * 240; i++) {
+      if (i % 170 === 0) { const id = who[(i / 170) % 4]!; s.talking = id ? { kind: 'person', id } : null; }
+      s.update(1 / 60);
+      const now = s.sprites();
+      expect(gap(now[0]!.frame, before[0]!.frame, art.cookPhases.length)).toBeLessThanOrEqual(3);
+      const a = now[1]!.frame, b = before[1]!.frame;
+      if (a < looks && b < looks) expect(Math.abs(a - b)).toBeLessThanOrEqual(3);
+      if (a >= looks && b >= looks && a < looks + sips && b < looks + sips) expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+      const p = now[2], q = before[2];
+      if (p && q && p.sheet === q.sheet) expect(gap(p.frame, q.frame, p.sheet === 'win_turn' ? 999 : 60)).toBeLessThanOrEqual(2);
+      // Walking and turning only ever meet at the shared pose.
+      if (p && q && p.sheet !== q.sheet && [p.sheet, q.sheet].includes('win_turn')) {
+        const walk = p.sheet === 'win_turn' ? q : p, turn = p.sheet === 'win_turn' ? p : q;
+        expect(Math.abs(walk.frame - 18)).toBeLessThanOrEqual(2);
+        expect(turn.frame % 24).toBeLessThanOrEqual(2);
+      }
+      before = now;
+    }
   });
 });
 

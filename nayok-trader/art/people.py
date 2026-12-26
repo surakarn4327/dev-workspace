@@ -55,9 +55,9 @@ def ease(a, b, x): x = min(1, max(0, (x - a) / (b - a))); return x * x * (3 - 2 
 POT = (-.47, .47, 1.14)                                  # broth surface in Pa Somsri's frame
 def cook(p):
     """Phase 0..1 of blanching noodles: (basket height above broth, look, tilt, sway)."""
-    up = ease(.36, .5, p) * (1 - ease(.84, .98, p)); dip = .045 * abs(math.sin(p / .36 * math.pi * 2)) if p < .36 else 0
-    shake = .05 * math.sin((p - .5) / .26 * math.pi * 6) if .5 < p < .76 else 0
-    away = ease(.5, .6, p) * (1 - ease(.8, .92, p)); return -.05 + dip + .33 * up + shake, .55 - .75 * away, -.3 + .26 * away, .02 * up
+    up = ease(.36, .5, p) * (1 - ease(.84, .98, p)); dip = .045 * math.sin(p / .36 * math.pi * 2) ** 2 if p < .36 else 0
+    u = (p - .5) / .26; shake = .06 * math.sin(u * math.pi * 6) * math.sin(u * math.pi) if 0 < u < 1 else 0
+    away = ease(.5, .6, p) * (1 - ease(.86, .97, p)); return -.05 + dip + .33 * up + shake, .55 - .75 * away, -.3 + .26 * away, .02 * up
 def somsri(T, p=None):
     """Pa Somsri, noodle seller: round, permed hair, floral blouse, red apron, ladle in hand."""
     sk = 'skinA'
@@ -114,19 +114,26 @@ def stride(p):
     if p < STANCE:
         t = p / STANCE; k = max(0, (t - .62) / .38); return STEP - 2 * STEP * t, .08 + .075 * k * k, .3 * max(0, 1 - t / .16) - .75 * k * k
     t = (p - STANCE) / (1 - STANCE); e = t * t * (3 - 2 * t); return -STEP + 2 * STEP * e, .155 * (1 - t) ** 2 + .08 * (1 - (1 - t) ** 2) + .07 * math.sin(math.pi * t), -.75 * (1 - e) + .3 * e
-def win(T, walk=None):
-    """Motorcycle-taxi rider: orange vest, long sleeves, jeans, sunglasses. walk = phase 0..1 of the walk cycle, None = standing."""
+def _limbs(walk):
+    """Joints of the walk at a phase: hips/ankles/toes and arms, left then right, before the pelvis moves."""
+    a = 6.28318 * walk; dz = .034 + .016 * math.cos(2 * a - .5); legs, arms = [], []
+    for s, q in ((-1, 0), (1, .5)): y, z, pit = stride(walk + q); legs.append((Vector((s * .085, 0, .84)), Vector((s * .075, y - .01, z + dz)), Vector((s * .16, math.cos(pit), math.sin(pit)))))
+    for s, q in ((-1, .5), (1, 0)):
+        w = .5 * math.cos(6.28318 * (walk + q) - .2) - .04; e = w + .32 + .16 * math.cos(6.28318 * (walk + q)); sh = Vector((s * .168, -.005, 1.37)); el = sh + Vector((s * .07, .27 * math.sin(w), -.27 * math.cos(w))); arms.append((sh, el, el + Vector((s * -.015, .25 * math.sin(e), -.25 * math.cos(e)))))
+    return legs, arms
+def win(T, walk=None, stand=0):
+    """Motorcycle-taxi rider: orange vest, long sleeves, jeans, sunglasses. walk = phase 0..1 of the walk cycle, None = standing.
+    stand = 0..1 blends that walking pose into the standing one."""
     sk = 'skinB'
-    if walk is not None:
-        a = 6.28318 * walk; T = T @ Matrix.Translation((.014 * math.sin(a + .3), 0, -.034 + .016 * -math.cos(2 * a - .5)))
-        dz = .034 + .016 * math.cos(2 * a - .5)
-        for s, q in ((-1, 0), (1, .5)):
-            y, z, pit = stride(walk + q); hip = (s * .085, 0, .84); an = (s * .075, y - .01, z + dz); leg(T, hip, knee(hip, an), an, sk, 'jean', 1, r=.072, toe=(s * .16, math.cos(pit), math.sin(pit)))
+    if walk is not None and stand < 1:
+        a = 6.28318 * walk; g = 1 - stand; T = T @ Matrix.Translation((.014 * math.sin(a + .3) * g, 0, (-.034 + .016 * -math.cos(2 * a - .5)) * g)); legs, arms = _limbs(walk)
+        L = [(Vector((-.085, 0, .84)), Vector((-.11, 0, .08)), Vector((-.3, 1, 0))), (Vector((.085, 0, .84)), Vector((.16, .13, .08)), Vector((.45, 1, 0)))]
+        A = [(Vector((-.168, -.005, 1.37)), Vector((-.25, .06, 1.12)), Vector((-.12, .3, 1.2))), (Vector((.168, -.005, 1.37)), Vector((.36, -.06, 1.16)), Vector((.2, .06, .97)))]
+        for (h, an, toe), (h2, an2, toe2) in zip(legs, L): h = h.lerp(h2, stand); an = an.lerp(an2, stand) + Vector((0, 0, .05 * math.sin(math.pi * stand))) * (h.x > 0); leg(T, h, knee(h, an), an, sk, 'jean', 1, r=.072, toe=tuple(toe.lerp(toe2, stand)))
         loft(T, [(0, 0, .76), (0, 0, .86), (0, 0, .95)], [(.16, .115), (.165, .12), (.155, .11)], 'jean', 22)
-        T = T @ Matrix.Rotation(.13 * math.cos(a), 4, 'Z') @ Matrix.Rotation(-.035, 4, 'X')
-        for s, q in ((-1, .5), (1, 0)):
-            w = .5 * math.cos(6.28318 * (walk + q) - .2) - .04; e = w + .32 + .16 * math.cos(6.28318 * (walk + q)); sh = Vector((s * .168, -.005, 1.37)); el = sh + Vector((s * .07, .27 * math.sin(w), -.27 * math.cos(w))); wr = el + Vector((s * -.015, .25 * math.sin(e), -.25 * math.cos(e)))
-            arm(T, sh, el, wr, sk, 'shirtb', 2, palm=(-s, 0, 0))
+        T = T @ Matrix.Rotation(.13 * math.cos(a) * g, 4, 'Z') @ Matrix.Rotation(-.035 * g, 4, 'X')
+        for s, p, q in zip((-1, 1), arms, A): arm(T, *(u.lerp(v, stand) for u, v in zip(p, q)), sk, 'shirtb', 2, palm=tuple(Vector((-s, 0, 0)).lerp(Vector((0, 0, 1)), stand)))
+        if stand > .3: box(T @ Matrix.Translation(arms[0][2].lerp(A[0][2], stand) - A[0][2]), -.12, -.06, .375, .4, 1.2, 1.32, 'shade')   # the phone comes up with the hand
     else:
         _stand(T, sk)
     W = [(0, 0, .88), (0, .005, 1.02), (0, .01, 1.18), (0, 0, 1.33), (0, -.01, 1.42), (0, -.01, 1.47)]; Q = [(.165, .122), (.16, .118), (.182, .125), (.195, .115), (.12, .085), (.058, .055)]

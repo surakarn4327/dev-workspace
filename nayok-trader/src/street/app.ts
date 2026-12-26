@@ -1,5 +1,5 @@
 import art from './art.json' with { type: 'json' };
-import { draw, paintPuff, PROPS, type ImageName, type Images } from './draw.ts';
+import { draw, paintPuff, PROPS, STAGE, type ImageName, type Images } from './draw.ts';
 import { clampView, project, toScene, toScreen, zoomAt, type Point, type View } from './iso.ts';
 import { Street, type SheetName, type Target } from './street.ts';
 import { Deck, DOG_LINES, DRIVER_SHOUTS, DRY_DOG_LINES, PEOPLE, type PersonId, type Talk } from './talk.ts';
@@ -29,7 +29,10 @@ async function loadImages(progress: (part: number) => void): Promise<Images> {
     paintPuff(c.getContext('2d')!, 128, rgb);
     return c;
   };
-  return { ...Object.fromEntries(entries), smoke: puff('158,156,148'), steam: puff('237,235,227') } as Images;
+  const stage = document.createElement('canvas');
+  stage.width = STAGE.w;
+  stage.height = STAGE.h;
+  return { ...Object.fromEntries(entries), stage: stage.getContext('2d')!, smoke: puff('158,156,148'), steam: puff('237,235,227') } as Images;
 }
 
 export async function start(): Promise<void> {
