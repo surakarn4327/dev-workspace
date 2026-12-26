@@ -87,8 +87,10 @@ void CollectTradeStats()
       {
          slot = n;
          n++;
-         ArrayResize(ids, n); ArrayResize(nets, n);
-         ArrayResize(opens, n); ArrayResize(closes, n);
+         // reserve_size กันขยายอาร์เรย์ทีละ 1 ช่อง (เดิมคัดลอกทั้งอาร์เรย์ทุกไม้ = O(n²) ช้าจนค้างตอนไม้เป็นล้าน
+         // เจอ 2026-10-13 กับ StraddleTrailEA) ผลคะแนนเท่าเดิมทุกค่า
+         ArrayResize(ids, n, 65536); ArrayResize(nets, n, 65536);
+         ArrayResize(opens, n, 65536); ArrayResize(closes, n, 65536);
          ids[slot] = pid; nets[slot] = 0;
          opens[slot] = t; closes[slot] = t;
       }
