@@ -1,0 +1,135 @@
+//@version=5
+indicator("Ninja Indicator", overlay=true, max_lines_count=500, max_bars_back=5000)
+
+// Structure rule (agreed with the user, see CLAUDE.md "กติกา"):
+//   up:   a high -> at least one bar after it that makes no new high -> a bar BREAKS that high
+//         (wick sweep or close through, both count) = break.
+//         Protected low = lowest low AFTER that high, through the break bar.
+//   down: mirror.
+//   CHoCH: in an uptrend a close below the protected low; in a downtrend a close above the protected high.
+//   Drawn: black lines only, no labels — the latest break line and every CHoCH line.
+//   The break line right before each CHoCH stays.
+
+// === Inputs (all colours live here, see style.md) ===
+grpLine = "เส้น"
+lineColor = input.color(color.black, "สี", inline="line", group=grpLine)
+lineWidth = input.int(1, "ความหนา", minval=1, inline="line", group=grpLine)
+
+// === State ===
+var int trend = 0          // 1 = up, -1 = down, 0 = not decided yet
+
+// up structure
+var float upRef = na       // running high waiting to be broken
+var int upRefBar = na
+var float upLeg = na       // lowest low after upRef (pullback)
+var int upLegBar = na
+var float upProt = na      // protected low (CHoCH down level)
+var int upProtBar = na
+
+// down structure
+var float dnRef = na
+var int dnRefBar = na
+var float dnLeg = na       // highest high after dnRef (pullback)
+var int dnLegBar = na
+var float dnProt = na      // protected high (CHoCH up level)
+var int dnProtBar = na
+
+var line lastBreak = na    // latest break line; set to na after a CHoCH so it is kept
+
+drawLevel(int fromBar, float level) =>
+    line.new(fromBar, level, bar_index, level, xloc=xloc.bar_index, color=lineColor, width=lineWidth)
+
+if barstate.isconfirmed
+    // first bar: seed both structures
+    if na(upRef)
+        upRef := high
+        upRefBar := bar_index
+        dnRef := low
+        dnRefBar := bar_index
+    else
+        bool chochDone = false
+        // A down bar that sets a new high made its low AFTER the high, so that low starts the pullback.
+        // An up bar made its low before the high, so it does not count (user's drawings, 2026-12-13).
+        float downBarLow = close < open ? low : na
+        int downBarIdx = close < open ? bar_index : na
+        float upBarHigh = close > open ? high : na
+        int upBarIdx = close > open ? bar_index : na
+
+        // --- CHoCH checks (only once a trend exists) ---
+        if trend == 1 and not na(upProt) and close < upProt
+            drawLevel(upProtBar, upProt)
+            lastBreak := na
+            trend := -1
+            chochDone := true
+            // switch to down structure: the top of the up leg is the level for the next CHoCH up
+            dnProt := upRef
+            dnProtBar := upRefBar
+            dnRef := low
+            dnRefBar := bar_index
+            dnLeg := upBarHigh
+            dnLegBar := upBarIdx
+        else if trend == -1 and not na(dnProt) and close > dnProt
+            drawLevel(dnProtBar, dnProt)
+            lastBreak := na
+            trend := 1
+            chochDone := true
+            upProt := dnRef
+            upProtBar := dnRefBar
+            upRef := high
+            upRefBar := bar_index
+            upLeg := downBarLow
+            upLegBar := downBarIdx
+
+        if not chochDone
+            // --- up structure (trend up or not decided) ---
+            bool upBroken = false
+            if trend >= 0
+                if high > upRef and bar_index > upRefBar + 1
+                    // break (wick or close): protected low = lowest low after the high, break bar included
+                    if na(upLeg) or low < upLeg
+                        upLeg := low
+                        upLegBar := bar_index
+                    line.delete(lastBreak)
+                    lastBreak := drawLevel(upRefBar, upRef)
+                    upProt := upLeg
+                    upProtBar := upLegBar
+                    trend := 1
+                    upBroken := true
+                    upRef := high
+                    upRefBar := bar_index
+                    upLeg := downBarLow
+                    upLegBar := downBarIdx
+                else if high > upRef
+                    // new high right after the previous one (no pullback yet): move the reference
+                    upRef := high
+                    upRefBar := bar_index
+                    upLeg := downBarLow
+                    upLegBar := downBarIdx
+                else if na(upLeg) or low < upLeg
+                    upLeg := low
+                    upLegBar := bar_index
+
+            // --- down structure (trend down or not decided) ---
+            if trend <= 0 and not upBroken
+                if low < dnRef and bar_index > dnRefBar + 1
+                    // break (wick or close): protected high = highest high after the low, break bar included
+                    if na(dnLeg) or high > dnLeg
+                        dnLeg := high
+                        dnLegBar := bar_index
+                    line.delete(lastBreak)
+                    lastBreak := drawLevel(dnRefBar, dnRef)
+                    dnProt := dnLeg
+                    dnProtBar := dnLegBar
+                    trend := -1
+                    dnRef := low
+                    dnRefBar := bar_index
+                    dnLeg := upBarHigh
+                    dnLegBar := upBarIdx
+                else if low < dnRef
+                    dnRef := low
+                    dnRefBar := bar_index
+                    dnLeg := upBarHigh
+                    dnLegBar := upBarIdx
+                else if na(dnLeg) or high > dnLeg
+                    dnLeg := high
+                    dnLegBar := bar_index
